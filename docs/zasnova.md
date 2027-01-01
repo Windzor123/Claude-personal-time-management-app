@@ -1,7 +1,7 @@
 # Zasnova aplikacije Delovni čas
 
 Osebna aplikacija za beleženje, za kaj gre delovni čas. En uporabnik, en telefon, brez strežnika.
-Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej prebere razdelka 2 in 3.
+Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej prebere razdelka 2 in 3, po spremembi pa zažene vse iz razdelka 7.
 
 ## 1. Odločitve
 
@@ -18,6 +18,7 @@ Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej preb
 
 **Beleženje**
 - Dotik dejavnosti konča prejšnji zapis in začne novega. Prvi dotik je prihod, »Konec dela« je odhod. Vmes vedno teče natanko en zapis.
+- Dotik dejavnosti, ki že teče, ne naredi ničesar novega: odpre njen zapis. Nov zapis iste dejavnosti začne gumb »Nov zapis od zdaj«.
 - Začetek se odreže na celo minuto. Dva dotika v isti minuti: velja drugi. Če se drugi vrne na prejšnjo dejavnost, prejšnji zapis teče naprej, kot da napačnega dotika ni bilo.
 - Nov zapis se začne z izredno = ne, lahko predam = ne in brez projekta. »Nadaljuj« prekopira dejavnost, obe oznaki in projekt ali stroj prejšnjega opravila, opombe pa ne.
 - Izredno delo: ni bilo v načrtu dneva in ni moglo počakati do naslednjega delovnega dne.
@@ -32,6 +33,8 @@ Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej preb
 **Pozabljeni dotiki**
 - Aplikacija vpraša, ali zapis drži, ko od zadnjega dotika minejo 4 ure ali od prihoda 12 ur. Ure nikoli ne predlaga.
 - Vprašanje ne zadrži novega dela: nov zapis steče takoj, prejšnji ostane označen kot nepotrjen, dokler ni odgovora. Enako velja ob »Konec dela«.
+- Tekoči zapis ima prednost pred starejšim neodgovorjenim vprašanjem, ker še raste.
+- Odgovor je tudi vsak popravek zapisa ali njegovega konca, npr. »Končal sem prej« ali »Začel sem prej« pri zapisu za njim.
 
 **Dan in vsote**
 - Prisotnost spada k datumu prihoda, po krajevnem času kraja prihoda. Nočna izmena 22–6 je v celoti v dnevu začetka.
@@ -102,6 +105,7 @@ izpisUre(minuta, pas)                       // '6:55', '14:05'
 izpisTrajanja(minut)                        // '45 min', '8 h', '1 h 12 min' (med številom in enoto nedeljivi presledek U+00A0)
 izpisUrMinut(minut)                         // '0:45', '8:00', '27:05'
 izpisDneva(dan)                             // 'četrtek, 31. 12. 2026'
+izpisDatuma(dan)                            // '31. 12. 2026'
 ```
 
 - `preberiUro` sprejme `7`, `07`, `705`, `0705`, `1505`, `7:05`, `15:05`, `15.05`, `15,05` in presledke na robovih. Eno- in dvomestno število pomeni polno uro. Ura je 0–23, minuta 0–59; vse drugo je `null`.
@@ -155,17 +159,17 @@ Vse operacije vrnejo nov seznam prisotnosti. `novo` je `{ vrsta: 'delo', dejavno
 - Nov čas mora prekrivati starega, sicer `PREMIK`; izjema je edini odsek v prisotnosti, ki se sme premakniti kamorkoli.
 - Seganje v drugo prisotnost je `PREKRIVANJE`. Stik (konec ene = začetek druge) je dovoljen.
 - Urejanje odseka 'prazno' je `PRAZNO`. Sprememba v odmor počisti obe oznaki in predmet.
-- `uredi` odstrani `nepotrjeno`; pri tekočem postavi `potrjeno` na `zdaj`.
+- `uredi` odstrani `nepotrjeno`, z novim začetkom tudi zapisu pred njim, ker se je spremenil njegov konec. Pri tekočem postavi `potrjeno` na `zdaj`.
 
-**`premakniOdhod`** premakne konec zaprte prisotnosti; odseki, ki se začnejo ob novem odhodu ali po njem, izginejo. Pri odprti `TEKOCI`, pred prihodom ali ob njem `VRSTNI_RED`.
+**`premakniOdhod`** premakne konec zaprte prisotnosti; odseki, ki se začnejo ob novem odhodu ali po njem, izginejo, zadnjemu preostalemu pa se odstrani `nepotrjeno`. Pri odprti `TEKOCI`, pred prihodom ali ob njem `VRSTNI_RED`.
 
-**`razdeli`** naredi iz zapisa dva z enakimi lastnostmi; prvi obdrži id. Meja mora biti strogo znotraj zapisa; pri tekočem sme biti enaka `zdaj`.
+**`razdeli`** naredi iz zapisa dva z enakimi lastnostmi; prvi obdrži id. Meja mora biti strogo znotraj zapisa; pri tekočem sme biti enaka `zdaj`. Oba dela sta brez `nepotrjeno`.
 
-**`dodaj`** vstavi zapis `[od, do_)`. Novi zapis prevlada: sosede skrajša, zapis okoli sebe razreže na dva (prvi del obdrži id), prekrite odstrani. Če se ne dotika nobene prisotnosti, dobi svojo. Če se je dotika ali jo prekriva, jo podaljša; če se dotika dveh, ju združi.
+**`dodaj`** vstavi zapis `[od, do_)`. Novi zapis prevlada: sosede skrajša, zapis okoli sebe razreže na dva (prvi del obdrži id), prekrite odstrani. Če se ne dotika nobene prisotnosti, dobi svojo. Če se je dotika ali jo prekriva, jo podaljša; če se dotika dveh, ju združi. Zapisom, ki jih prekrije, odstrani `nepotrjeno`.
 
 **`izbrisi`** spremeni zapis v 'prazno' in združi sosednje prazne. Tekoči: `TEKOCI`. Že prazen: `PRAZNO`.
 
-**`vprasanje`**: najprej zadnji odsek z `nepotrjeno` → `{ vrsta: 'koncan', razlog: null, … }`. Sicer tekoči odsek: `{ vrsta: 'tece', razlog: 'dotik', do: null, … }`, če je od kasnejšega izmed `potrjeno` in začetka odseka minilo vsaj 240 minut; `razlog: 'prihod'`, če je od prihoda minilo vsaj 720 minut in je `potrjeno` pred to mejo.
+**`vprasanje`**: najprej tekoči odsek, ker še raste: `{ vrsta: 'tece', razlog: 'dotik', do: null, … }`, če je od kasnejšega izmed `potrjeno` in začetka odseka minilo vsaj 240 minut; `razlog: 'prihod'`, če je od prihoda minilo vsaj 720 minut in je `potrjeno` pred to mejo. Sicer zadnji odsek z `nepotrjeno` → `{ vrsta: 'koncan', razlog: null, … }`.
 
 **`potrdi`** odstrani `nepotrjeno`, pri tekočem postavi `potrjeno` na `zdaj`.
 
@@ -189,6 +193,7 @@ nadaljuj(prisotnosti, zdaj, najvec = 2)    // [{ dejavnost, izredno, predam, pre
 ```
 
 - Pri tekoči prisotnosti je konec `zdaj`, `odhod` je null, `tece` je true.
+- `predlaganiPredmeti(prisotnosti, predmeti, vpisano, najvec = 6)` vrne projekte in stroje za izbiro z dotikom: najprej nazadnje uporabljene, nato po abecedi, brez skritih.
 - `nadaljuj` gleda zapise vrste 'delo', ki so se končali v zadnjih 24 urah, in izpusti opravilo, enako tekočemu. Isto opravilo je ista dejavnost na istem projektu ali stroju; oznaki se vzameta iz njegovega zadnjega zapisa.
 
 ### `js/kopija.js`: varnostna kopija
@@ -200,3 +205,49 @@ preberiKopijo(besedilo)                                    // { prisotnosti, dej
 
 Oblika: `{ "aplikacija": "delovni-cas", "oblika": 1, "izdelana": "<ISO čas>", "prisotnosti": […], "dejavnosti": […], "predmeti": […] }`.
 Napake: `KOPIJA_NEBERLJIVA` (ni JSON), `KOPIJA_TUJA` (ni naša), `KOPIJA_NOVEJSA` (oblika > 1), `KOPIJA_POKVARJENA` `{ razlog }` (krši pravila iz razdelka 3 ali se sklicuje na neobstoječo dejavnost ali predmet).
+
+### `js/stanje.js`: vse spremembe na enem mestu
+
+Stanje je `{ razlicica, sprememb, prisotnosti, dejavnosti, predmeti, kopija, razveljavi }`.
+
+- `uveljavi(stanje, f, { zdaj, opis, dovoljeniIzbrisi })` je edina pot do spremembe zapisov. Novo stanje preveri (`preveri`), zavrne nepotrjen izbris (`POTRDI_IZBRIS { izbrisani }`) in shrani obratno spremembo za »Razveljavi«.
+- `razveljavi` vrne stanje pred zadnjo spremembo; naslednji klic ga ponovi. Velja 60 minut.
+- `uvozi`, `potrdiKopijo`, `opozoriloKopije`: kopija si zapomni števec `sprememb` ob pripravi, zato vemo, ali vsebuje vse. Opozorilo se pokaže po 7 dneh, in sicer samo, če so od takrat nove spremembe.
+- `sPredmetom(predmeti, ime)` poišče projekt ali stroj po imenu (ne glede na velikost črk in presledke) ali ga doda.
+
+### `js/vnos.js`: razlaga vtipkanih ur
+
+Uporabnik vpiše samo uro, datum določi aplikacija in ga pokaže. Najprej velja isti datum; drug datum samo, če je zapis čez polnoč verjeten (do 16 ur). Ura, ki je v noči premika dvakrat, zahteva izbiro; ure, ki je ni, ne sprejme.
+
+### `js/shramba.js`: IndexedDB
+
+- Ena baza `delovni-cas`, shrambi `prisotnosti` (po ena vrstica na prihod–odhod) in `ostalo` (vse drugo pod ključem `stanje`).
+- Vsak ukaz je ena transakcija: prebere zadnje stanje, izvede čisto funkcijo, zapiše samo razlike. Dve odprti okni si zato ne prepišeta podatkov.
+- Ob napaki ostane prejšnje stanje, uporabnik pa dobi razlago.
+
+## 5. Vmesnik
+
+- `aplikacija.js` zažene zaslone in da vsem isti predmet `app`: `stanje`, `zdaj()`, `spremeni(f, { zdaj, opis })`, `izvedi(f)`, `razveljavi()`, `pokazi(zavihek)`.
+- `app.spremeni` ob `POTRDI_IZBRIS` našteje zapise, vpraša in šele nato ponovi z dovoljenjem. Zasloni tega ne preverjajo sami.
+- Trajanje se vedno izračuna iz shranjenega začetka. Minutni časovnik samo osveži prikaz.
+- `gradniki.js`: `narisi(element, model, zgradi)` vsebino zamenja samo, če se je model spremenil, da osvežitev ne prekine dotika.
+- Ploščice so v vseh stanjih na istem mestu; zaslon nad njimi ima stalno višino.
+- Zelena je načrtovano, oranžna izredno delo. Odmor je tanka črta in nezabeleženo šrafura, da razlika ni odvisna samo od barve.
+- Gesta nazaj zapre okno (enako kot Prekliči), nato pelje na »Zdaj«, nato iz aplikacije.
+
+## 6. Objava in delovanje brez interneta
+
+- GitHub Pages objavi datoteke, kakršne so v repozitoriju. Podatki uporabnika so vezani na naslov strani; če se naslov spremeni, jih je treba prenesti z varnostno kopijo.
+- `sw.js` ob prvem obisku shrani vse datoteke v telefon. Seznam z zgoščenkami vpiše `npm run pripravi`; če ga kdo pozabi zagnati, pade test.
+- Nova različica se namesti samo v celoti. Če gostovanje še vrača katero od starih datotek, počaka. Prevzame jo dotik »Posodobi« ali naslednji zagon.
+- `id` v `manifest.webmanifest` in ime baze se ne smeta nikoli spremeniti.
+
+## 7. Preizkusi
+
+```
+npm test            računanje časa in pravila, samo Node
+npm run brskalnik   vmesnik v Chromiumu pri velikosti uporabnikovega telefona; potrebuje Playwright
+npm run pripravi    po vsaki spremembi objavljenih datotek
+```
+
+`testi/posebni-primeri.test.js` je nastal neodvisno: avtor je poznal samo ta dokument, ne pa kode.

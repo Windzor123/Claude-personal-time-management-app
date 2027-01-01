@@ -52,6 +52,9 @@ function brezVprasanja(odsek) {
   return ostalo;
 }
 
+/** Komur uporabnik določi konec, tega ne sprašujemo več, ali drži. */
+const zZnanimKoncem = (odseki) => (odseki.length ? [...odseki.slice(0, -1), brezVprasanja(zadnji(odseki))] : odseki);
+
 const zdruziPrazne = (odseki) => odseki.filter((o, i) => i === 0 || o.vrsta !== 'prazno' || odseki[i - 1].vrsta !== 'prazno');
 
 /** Zamenja prisotnosti `stare` z `nove`; vse druge ostanejo isti objekti. */
@@ -188,7 +191,7 @@ export function uredi(prisotnosti, odsekId, { od, do: do_, lastnosti } = {}, zda
     ...p,
     konec: za.length ? p.konec : novoDo,
     potrjeno: tece ? zdaj : p.potrjeno,
-    odseki: [...pred, spremenjen, ...za],
+    odseki: [...(novoOd === staroOd ? pred : zZnanimKoncem(pred)), spremenjen, ...za],
   };
   return zamenjaj(prisotnosti, [p], [brezPrekrivanja(prisotnosti, p, nova)]);
 }
@@ -199,7 +202,7 @@ export function premakniOdhod(prisotnosti, prisotnostId, minuta, zdaj) {
   if (p.konec === null) throw new Napaka('TEKOCI');
   neVPrihodnost(minuta, zdaj);
   if (minuta <= prihod(p)) throw new Napaka('VRSTNI_RED');
-  const nova = { ...p, konec: minuta, odseki: p.odseki.filter((o) => o.zacetek < minuta) };
+  const nova = { ...p, konec: minuta, odseki: zZnanimKoncem(p.odseki.filter((o) => o.zacetek < minuta)) };
   return zamenjaj(prisotnosti, [p], [brezPrekrivanja(prisotnosti, p, nova)]);
 }
 
@@ -264,8 +267,14 @@ function razlogZaVprasanje(p, zdaj) {
   return zdaj >= meja && p.potrjeno < meja ? 'prihod' : null;
 }
 
-/** Ali je treba uporabnika vprašati, če zapis drži? Ure nikoli ne predlaga. */
+/** Ali je treba uporabnika vprašati, če zapis drži? Ure nikoli ne predlaga. Tekoči zapis ima prednost, ker še raste. */
 export function vprasanje(prisotnosti, zdaj) {
+  const o = odprta(prisotnosti);
+  const razlog = o && razlogZaVprasanje(o, zdaj);
+  if (razlog) {
+    const odsek = zadnji(o.odseki);
+    return { vrsta: 'tece', razlog, prisotnostId: o.id, odsekId: odsek.id, od: odsek.zacetek, do: null };
+  }
   for (let i = prisotnosti.length - 1; i >= 0; i--) {
     const p = prisotnosti[i];
     const mesto = p.odseki.findLastIndex((o) => o.nepotrjeno);
@@ -273,11 +282,7 @@ export function vprasanje(prisotnosti, zdaj) {
       return { vrsta: 'koncan', razlog: null, prisotnostId: p.id, odsekId: p.odseki[mesto].id, od: p.odseki[mesto].zacetek, do: konecOdseka(p, mesto) };
     }
   }
-  const p = odprta(prisotnosti);
-  const razlog = p && razlogZaVprasanje(p, zdaj);
-  if (!razlog) return null;
-  const odsek = zadnji(p.odseki);
-  return { vrsta: 'tece', razlog, prisotnostId: p.id, odsekId: odsek.id, od: odsek.zacetek, do: null };
+  return null;
 }
 
 /** »Drži« */

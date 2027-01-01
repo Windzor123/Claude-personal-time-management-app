@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <!-- Stran ne sme ničesar prebrati s spleta ali tja poslati; dovoljene so samo lastne datoteke. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#dfe3df">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#20262a">
+  <meta name="apple-mobile-web-app-title" content="Delovni čas">
+  <title>Delovni čas</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="ikone/ikona.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="ikone/ikona-180.png">
+  <link rel="stylesheet" href="slog.css">
+  <script type="module" src="js/aplikacija.js"></script>
+</head>
+<body>
+  <main>
+    <section id="zdaj" class="zaslon" aria-label="Zdaj">
+      <div class="sporocilo">
+        <p id="sporocilo" role="status"></p>
+        <button id="sele-od-zdaj" class="besedni" type="button" hidden>Šele od zdaj</button>
+        <button id="razveljavi" class="besedni" type="button" hidden>Razveljavi</button>
+      </div>
+      <div id="tekoci" class="tekoci"></div>
+      <div id="prehod" class="prehod"></div>
+      <div id="ploscice" class="ploscice"></div>
+      <div class="ploscice">
+        <button id="odmor" class="tipka" type="button">Odmor</button>
+        <button id="konec-dela" class="tipka konec" type="button">Konec dela</button>
+      </div>
+      <div id="obvestila" class="obvestila"></div>
+    </section>
+    <section id="dan" class="zaslon" aria-label="Dan" hidden></section>
+    <section id="kopija" class="zaslon" aria-label="Kopija" hidden></section>
+  </main>
+  <nav class="zavihki" aria-label="Pogledi">
+    <button type="button" data-zavihek="zdaj" aria-current="page">Zdaj</button>
+    <button type="button" data-zavihek="dan">Dan</button>
+    <button type="button" data-zavihek="kopija">Kopija</button>
+  </nav>
+  <noscript>Aplikacija potrebuje JavaScript.</noscript>
+</body>
+</html>

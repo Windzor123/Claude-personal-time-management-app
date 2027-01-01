@@ -346,11 +346,32 @@ describe('vprasanje in odgovori', () => {
     assert.deepEqual(opis(ps), ['6:55 admin? · 14:20 nabava? · 19:40 vzdr → …']);
     assert.deepEqual(vprasanje(ps, u('19:41')), { vrsta: 'koncan', razlog: null, prisotnostId: ps[0].id, odsekId: id(ps, '14:20'), od: u('14:20'), do: u('19:40') });
   });
+  test('staro neodgovorjeno vprašanje ne zakrije vprašanja o zapisu, ki še teče', () => {
+    const ps = dotiki(['6:55', 'admin'], ['14:20', 'nabava']);
+    assert.equal(vprasanje(ps, u('18:19')).vrsta, 'koncan');
+    assert.deepEqual(vprasanje(ps, u('18:20')), { vrsta: 'tece', razlog: 'dotik', prisotnostId: ps[0].id, odsekId: id(ps, '14:20'), od: u('14:20'), do: null });
+    const poOdgovoru = potrdi(ps, id(ps, '14:20'), u('18:20'));
+    assert.equal(vprasanje(poOdgovoru, u('18:21')).odsekId, id(ps, '6:55'), 'po odgovoru pride na vrsto staro vprašanje');
+  });
   test('»Konec dela« vprašanja ne izbriše: predolg zapis ostane nepotrjen', () => {
     const ps = dotiki(['6:55', 'admin'], ['15:05', 'konec']);
     assert.deepEqual(opis(ps), ['6:55 admin? → 15:05']);
     assert.deepEqual(vprasanje(ps, u('15:06')), { vrsta: 'koncan', razlog: null, prisotnostId: ps[0].id, odsekId: id(ps, '6:55'), od: u('6:55'), do: u('15:05') });
     assert.deepEqual(opis(odselOb(ps, id(ps, '6:55'), u('14:00'), u('15:06'))), ['6:55 admin → 14:00']);
+  });
+  test('kdor popravi konec predolgega zapisa, je na vprašanje že odgovoril', () => {
+    const odhod = dotiki(['6:55', 'admin'], ['15:05', 'konec']);
+    assert.deepEqual(opis(premakniOdhod(odhod, odhod[0].id, u('14:00'), u('15:10'))), ['6:55 admin → 14:00']);
+    const naslednji = dotiki(['6:55', 'admin'], ['14:20', 'nabava']);
+    const zacelPrej = uredi(naslednji, id(naslednji, '14:20'), { od: u('12:00') }, u('14:25'));
+    assert.deepEqual(opis(zacelPrej), ['6:55 admin · 12:00 nabava → …']);
+  });
+  test('popravek, ki konca predolgega zapisa ne spremeni, vprašanja ne odstrani', () => {
+    const ps = dotiki(['6:00', 'plan'], ['6:55', 'admin'], ['14:20', 'nabava'], ['15:00', 'sest'], ['15:30', 'konec']);
+    assert.deepEqual(opis(uredi(ps, id(ps, '14:20'), { lastnosti: { izredno: true } }, u('15:40')))[0].split(' · ')[1], '6:55 admin?');
+    assert.deepEqual(opis(uredi(ps, id(ps, '14:20'), { do: u('15:10') }, u('15:40')))[0].split(' · ')[1], '6:55 admin?');
+    assert.deepEqual(opis(uredi(ps, id(ps, '6:00'), { do: u('6:50') }, u('15:40')))[0].split(' · ')[1], '6:50 admin?');
+    assert.deepEqual(opis(premakniOdhod(ps, ps[0].id, u('15:20'), u('15:40')))[0].split(' · ')[1], '6:55 admin?');
   });
   test('»Konec dela« po kratkem zapisu ne sprašuje', () => {
     assert.deepEqual(opis(dotiki(['12:00', 'admin'], ['15:05', 'konec'])), ['12:00 admin → 15:05']);

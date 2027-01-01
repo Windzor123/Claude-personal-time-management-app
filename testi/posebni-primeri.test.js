@@ -297,11 +297,11 @@ describe('Dva dotika v isti minuti', () => {
   });
 
   test('dotik v minuti odhoda odhod prekliče, minuto pozneje je nov prihod', () => {
-    const prej = seznam(prisotnost([[t('07:00'), 'planiranje']], t('15:00')));
+    const prej = seznam(prisotnost([[t('12:00'), 'planiranje']], t('15:00')));
 
     const ob15 = preklopi(prej, delo('sestanek'), t('15:00'), PAS);
     preveriStanje(ob15, t('15:00'), [[
-      [t('07:00'), t('15:00'), 'planiranje'],
+      [t('12:00'), t('15:00'), 'planiranje'],
       [t('15:00'), null, 'sestanek'],
     ]]);
     assert.equal(ob15[0].id, prej[0].id);
@@ -313,7 +313,7 @@ describe('Dva dotika v isti minuti', () => {
     preveriPravila(nazaj, t('15:10'));
 
     preveriStanje(preklopi(prej, delo('sestanek'), t('15:01'), PAS), t('15:01'), [
-      [[t('07:00'), t('15:00'), 'planiranje']],
+      [[t('12:00'), t('15:00'), 'planiranje']],
       [[t('15:01'), null, 'sestanek']],
     ]);
   });
@@ -503,6 +503,7 @@ describe('Vpis ure', () => {
   test('v nočni izmeni ura po polnoči pomeni naslednji dan, ura zunaj izmene pa je zavrnjena', () => {
     const izmena = { od: m('2026-03-10T22:00+01:00'), do: m('2026-03-11T06:00+01:00') };
 
+    assert.deepEqual(razresiUro('22', izmena, PAS), { minuta: m('2026-03-10T22:00+01:00') });
     assert.deepEqual(razresiUro('23:15', izmena, PAS), { minuta: m('2026-03-10T23:15+01:00') });
     assert.deepEqual(razresiUro('1:15', izmena, PAS), { minuta: m('2026-03-11T01:15+01:00') });
     assert.deepEqual(razresiUro('6', izmena, PAS), { minuta: m('2026-03-11T06:00+01:00') });
@@ -682,6 +683,8 @@ describe('Vprašanje ob pozabljenem dotiku', () => {
       od: t('16:30'),
       do: null,
     });
+    const oznaka = (ura) => preklopi(dolgDan, ODMOR, t(ura), PAS)[0].odseki[3].nepotrjeno;
+    assert.deepEqual([oznaka('17:59'), oznaka('18:00')], [undefined, true]);
   });
 
   test('ne zadrži novega dela: klic ob 19:40 steče takoj, pozabljeni zapis čaka na odgovor', () => {
@@ -700,6 +703,58 @@ describe('Vprašanje ob pozabljenem dotiku', () => {
       od: t('14:20'),
       do: t('19:40'),
     });
+  });
+
+  test('»Konec dela« ob 19:40 prisotnost zaključi takoj, pozabljeni zapis pa čaka na odgovor', () => {
+    const zdaj = t('19:40');
+    const pozabljeni = idZapisa(brezOdhoda, 'administracija');
+    const napacniDotik = zamrzni(preklopi(brezOdhoda, delo('nadzor'), zdaj, PAS));
+
+    // V drugem primeru je bil v isti minuti pred »Konec dela« še napačen dotik. Vprašanje ostane.
+    for (const prej of [brezOdhoda, napacniDotik]) {
+      const potem = preveriStanje(konecDela(prej, zdaj), zdaj, [[
+        ...doZadnjegaDotika,
+        [t('14:20'), zdaj, 'administracija', { ...oznake, nepotrjeno: true }],
+      ]]);
+      assert.deepEqual(vprasanje(potem, t('19:41')), {
+        vrsta: 'koncan',
+        razlog: null,
+        prisotnostId: potem[0].id,
+        odsekId: pozabljeni,
+        od: t('14:20'),
+        do: zdaj,
+      });
+      preveriStanje(odselOb(potem, pozabljeni, t('15:05'), t('19:41')), t('19:41'), [[
+        ...doZadnjegaDotika,
+        [t('14:20'), t('15:05'), 'administracija', oznake],
+      ]]);
+    }
+
+    // Meji sta isti kot pri dotiku: 4 ure po zadnjem dotiku in 12 ur po prihodu.
+    const oznaka = (p, ura) => konecDela(p, t(ura))[0].odseki.at(-1).nepotrjeno;
+    assert.deepEqual([oznaka(brezOdhoda, '18:19'), oznaka(brezOdhoda, '18:20')], [undefined, true]);
+    assert.deepEqual([oznaka(dolgDan, '17:59'), oznaka(dolgDan, '18:00')], [undefined, true]);
+  });
+
+  test('vrnitev na pozabljeno opravilo v isti minuti pomeni »drži«', () => {
+    const zdaj = t('19:40');
+    const napacniDotik = zamrzni(preklopi(brezOdhoda, delo('nadzor'), zdaj, PAS));
+    const potem = preklopi(napacniDotik, delo('administracija'), zdaj, PAS);
+
+    preveriStanje(potem, zdaj, [[
+      ...doZadnjegaDotika,
+      [t('14:20'), null, 'administracija', oznake],
+    ]]);
+    // 4 ure se štejejo od vrnitve, ki je odgovor tudi na vprašanje po 12 urah (ob 19:00).
+    assert.equal(vprasanje(potem, t('23:39')), null);
+    assert.equal(vprasanje(potem, t('23:40')).razlog, 'dotik');
+
+    // Enako po preklicanem »Konec dela«: kar teče, nikoli ne čaka na odgovor.
+    const poKoncu = zamrzni(konecDela(brezOdhoda, zdaj));
+    const nazaj = preklopi(poKoncu, delo('administracija'), zdaj, PAS);
+    assert.equal(tekoci(nazaj).dejavnost, 'administracija');
+    assert.equal('nepotrjeno' in tekoci(nazaj), false);
+    preveriPravila(nazaj, zdaj);
   });
 
   test('»Drži« pri tekočem zapisu: časi ostanejo, 4 ure se štejejo znova', () => {
@@ -821,7 +876,7 @@ describe('Vprašanje ob pozabljenem dotiku', () => {
     ]]);
   });
 
-  test('več nepotrjenih zapisov: najprej zadnji, nato starejši, tudi iz zaključene prisotnosti', () => {
+  test('več vprašanj hkrati: najprej tekoči zapis, nato nepotrjeni od zadnjega k starejšim', () => {
     const p = seznam(
       prisotnost([
         [m('2026-03-09T08:00+01:00'), 'planiranje', { nepotrjeno: true }],
@@ -829,21 +884,32 @@ describe('Vprašanje ob pozabljenem dotiku', () => {
       ], m('2026-03-09T14:00+01:00')),
       prisotnost([[t('07:00'), 'administracija', { nepotrjeno: true }], [t('12:00'), 'nadzor']], null),
     );
-    const zdaj = t('12:30');
+    const [planiranje, administracija, nadzor] = ['planiranje', 'administracija', 'nadzor']
+      .map((ime) => idZapisa(p, ime));
 
-    assert.equal(vprasanje(p, zdaj).odsekId, idZapisa(p, 'administracija'));
-    // Ob 16:30 je vprašanje zrelo tudi za tekoči nadzor, a ta počaka.
-    assert.equal(vprasanje(p, t('16:30')).odsekId, idZapisa(p, 'administracija'));
-    const poPrvem = zamrzni(potrdi(p, idZapisa(p, 'administracija'), zdaj));
-    assert.deepEqual(vprasanje(poPrvem, zdaj), {
+    // Za tekoči nadzor je čas za vprašanje šele ob 16:00, do takrat je na vrsti zadnji nepotrjeni zapis.
+    assert.equal(vprasanje(p, t('15:59')).odsekId, administracija);
+    const zdaj = t('16:00');
+    assert.deepEqual(vprasanje(p, zdaj), {
+      vrsta: 'tece', razlog: 'dotik', prisotnostId: p[1].id, odsekId: nadzor, od: t('12:00'), do: null,
+    });
+    // Naslednji dotik označi tudi nadzor, čeprav prejšnje vprašanje še čaka.
+    const poDotiku = preklopi(p, delo('nabava'), zdaj, PAS);
+    assert.deepEqual(poDotiku[1].odseki.map(({ nepotrjeno }) => nepotrjeno), [true, true, undefined]);
+
+    // Odgovori po vrsti: nadzor, administracija in še planiranje iz zaključene prisotnosti prejšnjega dne.
+    const poPrvem = zamrzni(potrdi(p, nadzor, zdaj));
+    assert.equal(vprasanje(poPrvem, zdaj).odsekId, administracija);
+    const poDrugem = zamrzni(potrdi(poPrvem, administracija, zdaj));
+    assert.deepEqual(vprasanje(poDrugem, zdaj), {
       vrsta: 'koncan',
       razlog: null,
       prisotnostId: p[0].id,
-      odsekId: idZapisa(p, 'planiranje'),
+      odsekId: planiranje,
       od: m('2026-03-09T08:00+01:00'),
       do: m('2026-03-09T13:00+01:00'),
     });
-    assert.equal(vprasanje(potrdi(poPrvem, idZapisa(p, 'planiranje'), zdaj), zdaj), null);
+    assert.equal(vprasanje(potrdi(poDrugem, planiranje, zdaj), zdaj), null);
   });
 });
 
@@ -1033,6 +1099,13 @@ describe('Popravek zapisa', () => {
       ]]);
       assert.deepEqual(izbrisani(trije, potem, zdaj), [zapis('sestanek', t('08:00'), t('09:00'))]);
     }
+    // Čez odhod: izgineta oba naslednja zapisa, odhod pa se premakne skupaj s koncem popravljenega.
+    const cezOdhod = uredi(trije, idZapisa(trije, 'planiranje'), { do: t('10:30') }, zdaj);
+    preveriStanje(cezOdhod, zdaj, [[[t('07:00'), t('10:30'), 'planiranje']]]);
+    assert.deepEqual(izbrisani(trije, cezOdhod, zdaj), [
+      zapis('sestanek', t('08:00'), t('09:00')),
+      zapis('nadzor', t('09:00'), t('10:00')),
+    ]);
 
     // Nezabeležen čas ni zapis, zato ga sosed sme zapolniti brez vprašanja.
     const zVrzeljo = seznam(prisotnost([
@@ -1064,7 +1137,7 @@ describe('Popravek zapisa', () => {
     zavrne('PREKRIVANJE', () => uredi(klicInDelo, klic, { od: t('08:00'), do: t('08:30') }, zdaj));
   });
 
-  test('oznaka ne premakne časov, sprememba v odmor pa počisti oznaki in stroj', () => {
+  test('sprememba lastnosti ne premakne časov, sprememba v odmor pa počisti oznaki in stroj', () => {
     const prej = seznam(prisotnost([
       [t('07:00'), 'planiranje'],
       [t('08:00'), 'vzdrzevanje', { predam: true, predmet: STROJ_A }],
@@ -1075,10 +1148,16 @@ describe('Popravek zapisa', () => {
       [t('07:00'), t('08:00'), 'planiranje'],
       [t('08:00'), null, 'vzdrzevanje', { izredno: true, predam: true, predmet: STROJ_A }],
     ]]);
-    preveriStanje(uredi(izredno, popravljen, { lastnosti: { vrsta: 'odmor' } }, t('08:15')), t('08:15'), [[
-      [t('07:00'), t('08:00'), 'planiranje'],
-      [t('08:00'), null, 'odmor'],
-    ]]);
+    for (const [lastnosti, pricakovano] of [
+      [{ dejavnost: 'nadzor' }, ['nadzor', { izredno: true, predam: true, predmet: STROJ_A }]],
+      [{ predam: false, predmet: null, opomba: 'pregled' }, ['vzdrzevanje', { izredno: true, opomba: 'pregled' }]],
+      [{ vrsta: 'odmor' }, ['odmor']],
+    ]) {
+      preveriStanje(uredi(izredno, popravljen, { lastnosti }, t('08:15')), t('08:15'), [[
+        [t('07:00'), t('08:00'), 'planiranje'],
+        [t('08:00'), null, ...pricakovano],
+      ]]);
+    }
   });
 
   test('popravek je hkrati odgovor na vprašanje', () => {
@@ -1195,11 +1274,12 @@ describe('Dodajanje zapisa', () => {
       prisotnost([[sreda[0], 'nadzor']], sreda[1]),
     );
     const zdaj = m('2026-03-11T08:00+01:00');
-    const potem = dodaj(prej, delo('sestanek', { predmet: PROJEKT_B }), t('08:00'), t('10:00'), zdaj, PAS);
+    const lastnosti = { predmet: PROJEKT_B, opomba: 'dogovor o rokih' };
+    const potem = dodaj(prej, delo('sestanek', lastnosti), t('08:00'), t('10:00'), zdaj, PAS);
 
     preveriStanje(potem, zdaj, [
       [[...ponedeljek, 'planiranje']],
-      [[t('08:00'), t('10:00'), 'sestanek', { predmet: PROJEKT_B }]],
+      [[t('08:00'), t('10:00'), 'sestanek', lastnosti]],
       [[...sreda, 'nadzor']],
     ]);
     assert.equal(potem[1].pas, PAS);
@@ -1207,20 +1287,22 @@ describe('Dodajanje zapisa', () => {
   });
 
   test('med dvema prisotnostma: združi ju v eno', () => {
-    const prej = seznam(
-      prisotnost([[t('07:00'), 'planiranje']], t('12:00')),
-      prisotnost([[t('13:00'), 'nadzor']], null),
-    );
     const zdaj = t('15:00');
 
-    for (const [od, do_] of [['12:00', '13:00'], ['11:30', '13:30']]) {
-      const potem = dodaj(prej, delo('sestanek'), t(od), t(do_), zdaj, PAS);
-      preveriStanje(potem, zdaj, [[
-        [t('07:00'), t(od), 'planiranje'],
-        [t(od), t(do_), 'sestanek'],
-        [t(do_), null, 'nadzor'],
-      ]]);
-      assert.deepEqual(izbrisani(prej, potem, zdaj), []);
+    for (const konec of [null, t('14:00')]) { // druga prisotnost še traja ali pa je že zaključena
+      const prej = seznam(
+        prisotnost([[t('07:00'), 'planiranje']], t('12:00')),
+        prisotnost([[t('13:00'), 'nadzor']], konec),
+      );
+      for (const [od, do_] of [['12:00', '13:00'], ['11:30', '13:30']]) {
+        const potem = dodaj(prej, delo('sestanek'), t(od), t(do_), zdaj, PAS);
+        preveriStanje(potem, zdaj, [[
+          [t('07:00'), t(od), 'planiranje'],
+          [t(od), t(do_), 'sestanek'],
+          [t(do_), konec, 'nadzor'],
+        ]]);
+        assert.deepEqual(izbrisani(prej, potem, zdaj), []);
+      }
     }
   });
 
@@ -1230,10 +1312,10 @@ describe('Dodajanje zapisa', () => {
 
     // Dodani zapis sme segati tudi do tega trenutka; prisotnost ostane odprta.
     for (const [od, do_] of [['08:00', '08:30'], ['09:30', '10:00']]) {
-      const potem = dodaj(prej, ODMOR, t(od), t(do_), zdaj, PAS);
+      const potem = dodaj(prej, { vrsta: 'odmor', opomba: 'malica' }, t(od), t(do_), zdaj, PAS);
       preveriStanje(potem, zdaj, [[
         [t('07:00'), t(od), 'planiranje', { izredno: true }],
-        [t(od), t(do_), 'odmor'],
+        [t(od), t(do_), 'odmor', { opomba: 'malica' }],
         [t(do_), null, 'planiranje', { izredno: true }],
       ]]);
       assert.deepEqual(izbrisani(prej, potem, zdaj), []);
@@ -1489,6 +1571,31 @@ describe('»Nadaljuj«', () => {
       [t('09:00'), 'planiranje'],
     ], null));
     assert.deepEqual(nadaljuj(spetPlaniranje, t('09:10')), [kot('sestanek')]);
+
+    // Zjutraj pred prvim dotikom ne teče nič, zato sta na voljo zadnji dve včerajšnji opravili.
+    const vceraj = seznam(prisotnost([
+      [t('07:00'), 'planiranje'],
+      [t('09:00'), 'nadzor'],
+      [t('11:00'), 'sestanek'],
+    ], t('15:00')));
+    assert.deepEqual(nadaljuj(vceraj, m('2026-03-11T07:00+01:00')), [kot('sestanek'), kot('nadzor')]);
+  });
+
+  test('isto opravilo je ista dejavnost na istem stroju, oznaki pa sta iz njegovega zadnjega zapisa', () => {
+    const planiranje = { dejavnost: 'planiranje', izredno: false, predam: false, predmet: null };
+    const zapisi = [
+      [t('07:00'), 'vzdrzevanje', { izredno: true, predmet: STROJ_A }],
+      [t('08:00'), 'planiranje'],
+      [t('08:30'), 'vzdrzevanje', { predam: true, predmet: STROJ_A }],
+    ];
+
+    const medSestankom = seznam(prisotnost([...zapisi, [t('09:00'), 'sestanek']], null));
+    assert.deepEqual(nadaljuj(medSestankom, t('09:10'), 9), [
+      { dejavnost: 'vzdrzevanje', izredno: false, predam: true, predmet: STROJ_A },
+      planiranje,
+    ]);
+    // Tekočega opravila ne ponudi, čeprav je bilo prej drugače označeno.
+    assert.deepEqual(nadaljuj(seznam(prisotnost(zapisi, null)), t('08:40'), 9), [planiranje]);
   });
 });
 
@@ -1562,6 +1669,7 @@ describe('Varnostna kopija', () => {
       'teče nezabeležen čas': ([, b]) => {
         Object.assign(b.odseki[0], { vrsta: 'prazno', dejavnost: null, predmet: null });
       },
+      'tekoči zapis čaka na odgovor': ([, b]) => { b.odseki[0].nepotrjeno = true; },
       'nezabeležena časa sta soseda': ([a]) => { Object.assign(a.odseki[1], { vrsta: 'prazno', opomba: '' }); },
       'zapisa imata isti id': ([a]) => { a.odseki[1].id = a.odseki[0].id; },
       'zapis in prisotnost imata isti id': ([a, b]) => { b.id = a.odseki[0].id; },

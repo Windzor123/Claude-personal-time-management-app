@@ -56,9 +56,11 @@ function trenutek(cas) {
 /** Odpre aplikacijo ob dani uri in vrne opravila, s katerimi preizkus posnema uporabnika. */
 export async function odpriAplikacijo(kontekst, naslov, cas) {
   const stran = await kontekst.newPage();
+  stran.setDefaultTimeout(5000);
   const napake = [];
   stran.on('pageerror', (e) => napake.push(e.message));
   stran.on('console', (m) => { if (m.type() === 'error') napake.push(m.text()); });
+  stran.on('request', (z) => { if (!z.url().startsWith(naslov) && !z.url().startsWith('blob:')) napake.push(`zahteva izven aplikacije: ${z.url()}`); });
   let dan = cas.split(' ')[0];
   await stran.clock.setFixedTime(trenutek(cas));
   await stran.goto(naslov);
@@ -74,11 +76,19 @@ export async function odpriAplikacijo(kontekst, naslov, cas) {
       await stran.clock.setFixedTime(trenutek(polni));
       await stran.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     },
-    async tapni(...imena) { for (const ime of imena) await gumb(ime).first().tap(); },
+    /** Dotakne se gumbov po vrsti in po vsakem počaka, da je sprememba v bazi in na zaslonu. */
+    async tapni(...imena) {
+      for (const ime of imena) { await gumb(ime).first().tap(); await aplikacija.stanje(); }
+    },
+    izberi: (ime) => stran.getByRole('radio', { name: ime, exact: true }).tap(),
     naslovZaslona: () => stran.locator('#tekoci h1').textContent(),
     cas: () => stran.locator('#tekoci .cas').textContent(),
     sporocilo: () => stran.locator('#sporocilo').textContent(),
     okno: () => stran.locator('dialog'),
+    zaprtoOkno: () => stran.locator('dialog').waitFor({ state: 'detached' }),
+    async vpisi(polje, stevke) { await stran.getByLabel(polje).tap(); await stran.keyboard.type(stevke); },
+    /** Celice tabele po vrsticah, brez okrasnih vrstic. */
+    tabela: (izbirnik) => stran.locator(izbirnik).evaluate((t) => [...t.querySelectorAll('tbody tr:not([aria-hidden])')].map((v) => [...v.cells].map((c) => c.textContent.replaceAll('\u00A0', ' ')))),
     /** Zapisi, kot so v bazi: ['6:55 Planiranje', '7:10 Sestanek izredno', '→ 15:05'] */
     async zapisi() {
       const s = await aplikacija.stanje();
@@ -97,7 +107,10 @@ export async function odpriAplikacijo(kontekst, naslov, cas) {
         const baza = zahteva.result;
         const tx = baza.transaction(['prisotnosti', 'ostalo']);
         const [p, o] = [tx.objectStore('prisotnosti').getAll(), tx.objectStore('ostalo').get('stanje')];
-        tx.oncomplete = () => { baza.close(); ok({ ...o.result, prisotnosti: p.result.sort((a, b) => a.odseki[0].zacetek - b.odseki[0].zacetek) }); };
+        tx.oncomplete = () => {
+          baza.close();
+          requestAnimationFrame(() => ok({ ...o.result, prisotnosti: p.result.sort((a, b) => a.odseki[0].zacetek - b.odseki[0].zacetek) }));
+        };
         tx.onerror = ne;
       };
     })),
