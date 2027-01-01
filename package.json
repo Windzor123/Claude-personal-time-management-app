@@ -1,0 +1,12 @@
+{
+  "name": "delovni-cas",
+  "private": true,
+  "type": "module",
+  "description": "Osebna aplikacija za beleženje delovnega časa",
+  "scripts": {
+    "test": "node --test \"testi/*.test.js\"",
+    "brskalnik": "node --test --test-concurrency=1 \"testi/brskalnik/*.test.js\"",
+    "pripravi": "node orodja/pripravi.js",
+    "zazeni": "node orodja/streznik.js"
+  }
+}

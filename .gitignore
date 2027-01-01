@@ -1,0 +1,5 @@
+node_modules/
+posnetki/
+# varnostne kopije in izvozi vsebujejo službene podatke
+*kopija*.txt
+*.csv
