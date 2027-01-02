@@ -1,27 +1,27 @@
 // Delovanje brez interneta: ob namestitvi shrani vse datoteke v telefon in jih odtlej bere samo od tam.
 // Spodnja podatka vpiše orodja/pripravi.js. Zapisov v aplikaciji se ta datoteka nikoli ne dotakne.
 
-const RAZLICICA = '8e14a193';
+const RAZLICICA = '1a8206a4';
 const DATOTEKE = {
   "./": "f1bdb733183942f175cf5680ec1c3c1a799a61a70b970742694f63ca54ebfcbd",
-  "slog.css": "dbea5c8997daaf1d01edcf615c3e7df6e265c1596bef5972566d393313f80aa6",
+  "slog.css": "dfb7b708660e47e3a967bc9d9b991967172a1cd9e587be163167fcb72d55cfd8",
   "manifest.webmanifest": "ef6e3784f2c04654e254008098fbeff35ee69d58c448a93ab5bc6391f876bed5",
   "js/aplikacija.js": "6883f0d54f1d30340e71b7db0dedac53fa4d3f54a481cfdb9d4c5ccb64c58e09",
-  "js/besedila.js": "48014a3fb46fb79d308843f9435afb474d9bac2d863dd50b4abcc88641631916",
+  "js/besedila.js": "c76b94e818edc05b7d6e78cb9e90e8744b2634e22e41cc5febc83ec7ff62fab6",
   "js/cas.js": "113c1a656835c741341e8c3eb88f89a9f5eb136ec056c1be88c1da1c34679e36",
-  "js/gradniki.js": "1721fdf7cc1c19cda63dd32ffa89de31b71484ae99dded7f59f6ae4257221bd8",
+  "js/gradniki.js": "118976e70bb571cebd18e27277962f07e1ec28fbf1dcee0480fb3749e5a8164a",
   "js/kopija.js": "1e91e44dc5ed2647719daeced3d1a1f39f72c6a50b26f680c79919489d00e370",
-  "js/okna.js": "05bf8808bad095f1eac7e9616d5a32ad413b9849c55bcb4ca160dfb3e75d95fb",
-  "js/okno-zapis.js": "83dc23c9c6db59f65f4252c01b0f365bc1860473f134c7ce50ce006a537bea31",
+  "js/okna.js": "cd58068cb399682b47f5e283762b56c495fca4dfbb5b974b7b1ea20e33206956",
+  "js/okno-zapis.js": "01eba726ca25918ca52d1b6c50ad471768fbc85b1a9a4bbb3780089fe513f537",
   "js/povzetek.js": "caef5e9350d26614868f2859809a095e191469cad51daff64b91e732c8f7ae7f",
-  "js/prisotnost.js": "682c3b125dafcca63f63eb9092b0eeee206aeaa37fe609e97878e1c810d6ed75",
+  "js/prisotnost.js": "aaaed1cde0b8de4e129085cebfe933e103396895eddd140d6203e5b6b36b3f74",
   "js/shramba.js": "8aa4694687e2de25278b961636b9ab879b2061290055a77364785d0ebcb3aeaf",
   "js/stanje.js": "fa21ab888dcca6a2e964da7e0b69622660c1fadc34787da36f0ab90be9387328",
   "js/telefon.js": "f5fcd5f6c4608d65c89d2e5d7f29e129e498c05059fa848d07e480bcebad4de5",
-  "js/vnos.js": "47b4560890db2ea27ca18893324b7e292c6014f717cc36c5fd13ba25fddfa6b1",
-  "js/zaslon-dan.js": "452a8b0382c961947479e6deae9114a53c743188f5ae8d60f69a46c6a57d91ed",
+  "js/vnos.js": "1fe83e17db069e350af1e43a2575b1587da76224df306ac11147f11c88ae224e",
+  "js/zaslon-dan.js": "c003a1fdaac2fde5779e034f7cbc8d92f2cdb64b4fd54863f8df2ad9aad73303",
   "js/zaslon-kopija.js": "7c6467da8a84d09c0bd1bf9066982771889c4b49e9bfec99b5c2eda75b8c6b99",
-  "js/zaslon-zdaj.js": "fc038e68479d78c5a0d64ecf7c6ce995025d84db11a6a2e5a22b15027ebe774b",
+  "js/zaslon-zdaj.js": "9950877eb03fe8efa0e418a67383a34d7f9573206f0f9849cb73bbbb6c1df7e1",
   "pisave/Tinos-Bold.woff2": "436cb3adff4267de77ee26aafae3ee9337907786fbe28abce1430309acc1712b",
   "pisave/Tinos-Regular.woff2": "b316f946e05761b04f2d6b5910fc8581839fd87c9d92900b5db8824333ca752f",
   "ikone/ikona-180.png": "c5ba9e14d31a5f930c997d9779b12c470d7ed0a214a35e24f4c3e453f2bc73ea",

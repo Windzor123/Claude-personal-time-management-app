@@ -19,7 +19,7 @@ Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej preb
 **Beleženje**
 - Dotik dejavnosti konča prejšnji zapis in začne novega. Prvi dotik je prihod, »Konec dela« je odhod. Vmes vedno teče natanko en zapis.
 - Dotik dejavnosti, ki že teče, ne naredi ničesar novega: odpre njen zapis. Nov zapis iste dejavnosti začne gumb »Nov zapis od zdaj«. Izjema: če aplikacija prav takrat sprašuje, ali tekoči zapis drži, dotik začne nov zapis.
-- Drugi dotik na istem mestu v 0,4 sekunde ne šteje, da ne zadene gumba, ki se je pod prstom pojavil šele po prvem.
+- Drugi dotik na istem mestu v 0,4 sekunde ne šteje, da ne zadene gumba, ki se je pod prstom pojavil šele po prvem. Izjema je ponovljen dotik puščice za dan.
 - Začetek se odreže na celo minuto. Dva dotika v isti minuti: velja drugi. Če se drugi vrne na prejšnjo dejavnost, prejšnji zapis teče naprej, kot da napačnega dotika ni bilo. Zapisa, ki čaka na odgovor, to ne nadaljuje.
 - Nov zapis se začne z izredno = ne, lahko predam = ne in brez projekta. »Nadaljuj« prekopira dejavnost, obe oznaki in projekt ali stroj prejšnjega opravila, opombe pa ne.
 - Izredno delo: ni bilo v načrtu dneva in ni moglo počakati do naslednjega delovnega dne.
@@ -39,10 +39,9 @@ Ta dokument opisuje odločitve in pravila. Kdor spreminja kodo, naj najprej preb
 - Vprašanje ne zadrži novega dela: nov zapis steče takoj, prejšnji ostane označen kot nepotrjen, dokler ni odgovora. Enako velja ob »Konec dela«.
 - Tekoči zapis ima prednost pred starejšim neodgovorjenim vprašanjem, ker še raste.
 - Dokler zapis čaka na odgovor, njegov dotik najprej pokaže vprašanje, od tam pa pelje tudi na popravek.
-- Odgovora sta samo dva: »Drži«, enako tudi »Shrani« v obrazcu, ki je vprašanje pokazal, in nov konec zapisa (»Odšel sem ob«, »Končal sem prej«, delitev, dodan zapis). Če zapis tudi z novim koncem traja 12 ur ali več, vprašanje ostane.
-- Vprašanje odpade samo od sebe, če zaradi poznejšega prihoda nima več razloga: zapis traja manj kot 4 ure in se konča manj kot 12 ur po novem prihodu.
+- Odgovora sta samo dva: »Drži«, enako tudi »Shrani« v obrazcu, ki je vprašanje pokazal, in konec zapisa, ki ga vpišeš sam (»Odšel sem ob«, »Začel sem drugo delo ob«, »Končal sem prej« ali nov konec v obrazcu). Če zapis tudi potem traja 12 ur ali več, vprašanje ostane.
+- Drugi popravki niso odgovor: »Začel sem prej« pri naslednjem zapisu, delitev, dodan zapis, poznejši prihod. Po njih vprašanje odpade samo tam, kjer nima več razloga, ker zapis traja manj kot 4 ure in se konča manj kot 12 ur po prihodu. Velja torej enako, kot če bi se uporabnik dotaknil že ob popravljenih urah. Jutranji popravek za 5 minut zato ne potrdi zapisa, pozabljenega čez noč, klic, dodan sredi njega, pa ne časa pred klicem in po njem.
 - Če popravek razdeli tekoči zapis, o katerem aplikacija prav takrat sprašuje, gre vprašanje s prvim delom.
-- »Začel sem prej« pri naslednjem zapisu je odgovor samo, če prejšnji zapis potem traja manj kot 4 ure in se je naslednji začel manj kot 12 ur po prihodu. Sicer bi jutranji popravek za 5 minut tiho potrdil zapis, pozabljen čez noč.
 
 **Dan in vsote**
 - Prisotnost spada k datumu prihoda, po krajevnem času kraja prihoda. Nočna izmena 22–6 je v celoti v dnevu začetka.
@@ -172,27 +171,27 @@ Vse operacije vrnejo nov seznam prisotnosti. `novo` je `{ vrsta: 'delo', dejavno
 - Nov čas mora prekrivati starega, sicer `PREMIK`; izjema je edini odsek v prisotnosti, ki se sme premakniti kamorkoli.
 - Seganje v drugo prisotnost je `PREKRIVANJE`. Stik (konec ene = začetek druge) je dovoljen.
 - Urejanje odseka 'prazno' je `PRAZNO`. Sprememba v odmor počisti obe oznaki in predmet.
-- `nepotrjeno` odstrani samo nov konec, po katerem zapis traja manj kot 720 minut. Zapisu pred njim ga odstrani nov začetek, če se meja res premakne, ta zapis potem traja manj kot 240 minut in je bil stari začetek manj kot 720 minut po prihodu.
-- Če se prihod premakne na pozneje, zapisom te prisotnosti odstrani `nepotrjeno`, kadar trajajo manj kot 240 minut in se končajo manj kot 720 minut po novem prihodu.
+- Nov konec zapisu odstrani `nepotrjeno`, če ta potem traja manj kot 720 minut.
+- Po popravku izgubi `nepotrjeno` tudi vsak drug odsek te prisotnosti, ki zanj nima več razloga: traja manj kot 240 minut in se konča manj kot 720 minut po prihodu. To pravilo velja še pri `razdeli`, `dodaj`, `izvzemi` in `odselOb`.
 - Pri tekočem postavi `potrjeno` na `zdaj`, razen če zanj prav takrat čaka vprašanje.
 
 **`premakniOdhod`** premakne konec zaprte prisotnosti; odseki, ki se začnejo ob novem odhodu ali po njem, izginejo, zadnjemu preostalemu pa se odstrani `nepotrjeno`, če traja manj kot 720 minut. Pri odprti `TEKOCI`, pred prihodom ali ob njem `VRSTNI_RED`.
 
-**`razdeli`** naredi iz zapisa dva z enakimi lastnostmi; prvi obdrži id. Meja mora biti strogo znotraj zapisa; pri tekočem sme biti enaka `zdaj`. Del, ki traja manj kot 720 minut, je brez `nepotrjeno`. Če zapis teče in zanj prav takrat čaka vprašanje, prvi del velja za nepotrjenega; enako pri `dodaj`, `odselOb` in `vmesOb`.
+**`razdeli`** naredi iz zapisa dva z enakimi lastnostmi; prvi obdrži id. Meja mora biti strogo znotraj zapisa; pri tekočem sme biti enaka `zdaj`. Oba dela obdržita `nepotrjeno`, če imata zanj še razlog. Če zapis teče in zanj prav takrat čaka vprašanje, velja za nepotrjenega prvi del, drugi pa teče brez oznake; enako pri `dodaj`, `odselOb` in `vmesOb`.
 
-**`dodaj`** vstavi zapis `[od, do_)`. Novi zapis prevlada: sosede skrajša, zapis okoli sebe razreže na dva (prvi del obdrži id), prekrite odstrani. Če se ne dotika nobene prisotnosti, dobi svojo. Če se je dotika ali jo prekriva, jo podaljša; če se dotika dveh, ju združi. Delom zapisov, ki jih skrajša, odstrani `nepotrjeno`, če trajajo manj kot 720 minut.
+**`dodaj`** vstavi zapis `[od, do_)`. Novi zapis prevlada: sosede skrajša, zapis okoli sebe razreže na dva (prvi del obdrži id), prekrite odstrani. Če se ne dotika nobene prisotnosti, dobi svojo. Če se je dotika ali jo prekriva, jo podaljša; če se dotika dveh, ju združi. Deli zapisov, ki jih skrajša, obdržijo `nepotrjeno`, če imajo zanj še razlog.
 
 **`izbrisi`** spremeni zapis v 'prazno' in združi sosednje prazne. Tekoči: `TEKOCI`. Že prazen: `PRAZNO`.
 
-**`izvzemi`** izreže odsek 'prazno' iz prisotnosti: na začetku ali koncu jo skrajša, sredi nje jo razdeli na dve, edini odsek pa izgine skupaj z njo. Za poznejši prihod velja isto kot pri `uredi`. Odsek druge vrste je `NI_ODSEKA`.
+**`izvzemi`** izreže odsek 'prazno' iz prisotnosti: na začetku ali koncu jo skrajša, sredi nje jo razdeli na dve, edini odsek pa izgine skupaj z njo. Odsek druge vrste je `NI_ODSEKA`.
 
 **`vprasanje`**: najprej tekoči odsek, ker še raste: `{ vrsta: 'tece', razlog: 'dotik', do: null, … }`, če je od kasnejšega izmed `potrjeno` in začetka odseka minilo vsaj 240 minut; `razlog: 'prihod'`, če je od prihoda minilo vsaj 720 minut in je `potrjeno` pred to mejo. Sicer zadnji odsek z `nepotrjeno` → `{ vrsta: 'koncan', razlog: null, … }`.
 
 **`potrdi`** odstrani `nepotrjeno`, pri tekočem postavi `potrjeno` na `zdaj`.
 
-**`odselOb`**: zapis se konča ob `minuta`, ki je hkrati odhod (`začetek < minuta ≤ konec` ali `zdaj`). Kar mu v isti prisotnosti sledi, postane nova prisotnost z lastnim prihodom (zanj velja isto kot pri `uredi`); vodilni prazni odseki pri tem odpadejo. Če zapis tudi potem traja 720 minut ali več, vprašanje ostane (najbrž napačen dan).
+**`odselOb`**: zapis se konča ob `minuta`, ki je hkrati odhod (`začetek < minuta ≤ konec` ali `zdaj`). To je odgovor, zato zapis izgubi `nepotrjeno`; če tudi potem traja 720 minut ali več, vprašanje ostane (najbrž napačen dan). Kar mu v isti prisotnosti sledi, postane nova prisotnost z lastnim prihodom; vodilni prazni odseki pri tem odpadejo.
 
-**`vmesOb`**: zapis se konča ob `minuta` (omejitve kot pri `razdeli`), od tam do njegovega starega konca velja `novo`. Pri tekočem postane `novo` tekoči in ne sme biti null (`TEKOCI`). Če bi tudi `novo` trajalo 720 minut ali več, čaka na odgovor še to.
+**`vmesOb`**: zapis se konča ob `minuta` (omejitve kot pri `razdeli`), kar je odgovor kot pri `odselOb`. Od tam do njegovega starega konca velja `novo`. Pri tekočem postane `novo` tekoči in ne sme biti null (`TEKOCI`). Če bi tudi `novo` trajalo 720 minut ali več, čaka na odgovor še to.
 
 **`caka`**: končan zapis čaka, dokler je `nepotrjeno`; tekoči, kadar je `vprasanje` odprto zanj.
 
@@ -238,20 +237,20 @@ Stanje je `{ razlicica, sprememb, prisotnosti, dejavnosti, predmeti, kopija, raz
 ### `js/vnos.js`: razlaga vtipkanih ur
 
 ```js
-razresiObdobje({ od, do }, { stari, dan, znotraj, zdaj }, pas)   // { od, do } | { izbira: [m1, m2], polje } | { napaka, polje }
+razresiObdobje({ od, do }, { stari, dan, znotraj, zdaj }, pas)   // { od, do } | { izbira: [minute], polje } | { napaka, polje }
 razresiOdhod(besedilo, prisotnost, zdaj)                         // { minuta } | { izbira, polje } | { napaka, polje }
 ```
 
-Uporabnik vpiše samo uro, datum določi aplikacija in ga pokaže. Po vrsti poskusi:
-1. razlago, pri kateri se zapis dotika starega (pri popravku, z okolico 3 ur) ali prihoda–odhoda izbranega dne (pri dodajanju);
-2. isti datum;
-3. pri popravku sosednja datuma.
+Uporabnik vpiše samo uro, datum določi aplikacija in ga pokaže. Najprej izbere datum, šele nato preveri, ali je ura že bila in ali ta dan sploh obstaja. V obratnem vrstnem redu bi ura, ki bo šele čez pet minut, tiho postala včerajšnja.
 
-Zapis čez polnoč sprejme samo, če je verjeten: do 16 ur. Šele če take razlage ni, sprejme pri popravku še toliko, kolikor je zapis trajal že prej, in 12 ur. Ura, ki je v noči premika dvakrat, zahteva izbiro; ure, ki je ni, ne sprejme. Polje, ki ga nisi spremenil, ne more biti napačno.
+- Pri popravku je to datum, na katerem se zapis dotika starega (z okolico 3 ur), sicer isti datum kot prej.
+- Pri dodajanju je to datum, na katerem se zapis dotika prihoda–odhoda izbranega dne, sicer izbrani datum. Če je takih datumov več ali če bi zapis na sosednjem datumu prihod–odhod podaljšal, mogoč pa je tudi na izbranem, aplikacija vpraša, kateri dan velja. Zgled: nočni izmeni 22–6 dodani zapis 6–7.
+- Zapis čez polnoč sprejme samo, če je verjeten: do 16 ur. Šele če take razlage ni, sprejme pri popravku še toliko, kolikor je zapis trajal že prej, in 12 ur.
+- Ura, ki je v noči premika dvakrat, zahteva izbiro; ure, ki je ni, ne sprejme. Polje, ki ga nisi spremenil, ne more biti napačno.
 
 ### `js/besedila.js`: besedila, skupna več zaslonom
 
-Imena, obdobja, števne oblike, razlage napak in `posledice(stanje, potem, zdaj, pas, brezId)`, ki pred shranitvijo našteje vse zapise, ki jih popravek skrajša, podaljša, razdeli ali izbriše, in čas, ki na novo ostane nezabeležen.
+Imena, obdobja, števne oblike, razlage napak in `posledice(stanje, potem, zdaj, pas, brezId)`, ki pred shranitvijo našteje vse zapise, ki jih popravek skrajša, podaljša, razdeli ali izbriše, in čas, ki na novo ostane nezabeležen. `katera(moznosti, pas)` sestavi vprašanje in napise gumbov, kadar vpisana ura ni enolična.
 
 ### `js/shramba.js`: IndexedDB
 
@@ -270,7 +269,7 @@ Imena, obdobja, števne oblike, razlage napak in `posledice(stanje, potem, zdaj,
 - `gradniki.js`: `narisi(element, model, zgradi)` vsebino zamenja samo, če se je model spremenil, da osvežitev ne prekine dotika.
 - Ploščice so v vseh stanjih na istem mestu; zaslon nad njimi ima stalno višino, vse skupaj pa je na uporabnikovem telefonu vidno brez pomikanja. Pod njimi je zato največ eno obvestilo: nova različica ima prednost pred kopijo.
 - Okno zapisa odpre `odpriZapis`: dokler zapis čaka na odgovor, je to vprašanje, sicer obrazec.
-- Zaslon »Dan« po spremembi ostane na prikazanem dnevu; če popravek prikazane zapise prestavi na drug dan, gre z njimi. »Razveljavi« ponudi v vrstici na dnu, dokler ne zapustiš zavihka.
+- Zaslon »Dan« po shranitvi obrazca pokaže dan, h kateremu zapis spada. Po drugih spremembah ostane na prikazanem dnevu; če te vse prikazane zapise prestavijo na drug dan, gre z njimi. »Razveljavi« ponudi v vrstici na dnu, dokler ne zapustiš zavihka.
 - Zelena je načrtovano, oranžna izredno delo. Odmor je tanka črta in nezabeleženo šrafura, da razlika ni odvisna samo od barve.
 - Gesta nazaj zapre okno (enako kot Prekliči; obrazec z že vnesenimi popravki prej vpraša), nato pelje na »Zdaj«, nato iz aplikacije.
 

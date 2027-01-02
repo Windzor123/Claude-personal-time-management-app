@@ -1,12 +1,12 @@
 // Razlaga vtipkanih ur. Uporabnik vpiše samo uro; datum določi aplikacija iz okoliščin in ga pokaže.
-// Pravilo: najprej razlaga ob starem zapisu ali prisotnosti, nato isti datum; drug datum samo, če je tako
-// nastali zapis verjeten (izmena čez polnoč).
+// Pravilo: najprej datum, šele nato preverjanje, ali je ura že bila in ali ta dan sploh obstaja. V obratnem vrstnem
+// redu bi ura, ki bo šele čez pet minut, tiho postala včerajšnja.
 
-import { danOd, kandidatiZaUro, minuteZaUro, preberiUro, premakniDan } from './cas.js';
+import { danOd, lokalno, minuteZaUro, preberiUro, premakniDan, razresiUro } from './cas.js';
 
 const NAJDALJSA_IZMENA = 960; // 16 ur; daljši zapis čez polnoč je skoraj zagotovo tipkarska napaka
-const ODSTOPANJE = 720; // za toliko se sme podaljšati zapis, ki je bil že prej predolg
-const OKOLICA = 180; // 3 ure: ura tako blizu staremu zapisu sodi k njemu, čeprav je na drugi strani polnoči
+const ODSTOPANJE = 720; // za toliko se sme podaljšati že prej dolg zapis, kadar krajše razlage ni
+const OKOLICA = 180; // 3 ure: ura tako blizu staremu zapisu ali sedanjosti sodi k njima, čeprav je na drugi strani polnoči
 
 /** '1505' → '15:05'; česar ni mogoče prebrati, pusti pri miru. */
 export function oblikujUro(besedilo) {
@@ -21,11 +21,12 @@ export function oblikujMedTipkanjem(besedilo) {
 }
 
 /**
- * Obdobje zapisa iz vtipkanih ur. Vrne { od, do } | { izbira: [prva, druga], polje } | { napaka, polje }.
+ * Obdobje zapisa iz vtipkanih ur. Vrne { od, do } | { izbira: [minute], polje } | { napaka, polje }.
+ * Izbira so trenutki na različnih dnevih ali ista ura, ki je v noči premika dvakrat; izbrano pošlji kot znano minuto.
  *
  * vnos          { od, do }: besedilo ali že znana minuta; `do` je null pri tekočem zapisu
  * stari         pri urejanju: [od, do] pred popravkom, pri tekočem do zdaj
- * dan, znotraj  pri dodajanju: izbrani dan in njegove prisotnosti [[od, do]]
+ * dan, znotraj  pri dodajanju: izbrani dan in njegove prisotnosti [[od, do]], odprta do zdaj
  */
 export function razresiObdobje(vnos, { stari, dan: izbraniDan, znotraj = [], zdaj }, pas) {
   const dan = izbraniDan ?? danOd(stari[0], pas);
@@ -38,52 +39,79 @@ export function razresiObdobje(vnos, { stari, dan: izbraniDan, znotraj = [], zda
   }
   if (!ure.od && !ure.do) return { od: vnos.od, do: vnos.do };
 
-  /** Trenutki, ko je na dan `d` vtipkana ura: običajno eden, ob premiku ure nobeden ali dva. */
-  const naDan = (polje, d) => minuteZaUro(d, ure[polje].ura, ure[polje].minuta, pas);
-  const naslednjiDan = (minuta) => premakniDan(danOd(minuta, pas), 1);
-  let najvecCezPolnoc = NAJDALJSA_IZMENA;
+  /**
+   * Trenutki, ko je na dan `d` vtipkana ura: običajno eden, jeseni lahko dva. Uro, ki je spomladi ni, nadomesti rob
+   * premika, da izbira dneva deluje enako; `zakajNe` jo nato zavrne.
+   */
+  const naDan = (polje, d) => {
+    const { ura, minuta } = ure[polje];
+    const trenutki = minuteZaUro(d, ura, minuta, pas);
+    return trenutki.length ? trenutki : minuteZaUro(d, ura + 1, 0, pas).map((poPremiku) => poPremiku - Number(polje === 'od'));
+  };
+
+  let najvecCezPolnoc;
   const verjetno = (od, do_) => (tece ? od <= do_ : od < do_)
     && (danOd(od, pas) === danOd(do_, pas) || do_ - od <= najvecCezPolnoc);
 
-  const konciPo = (od) => {
-    if (!ure.do) return [vnos.do ?? zdaj].filter((konec) => verjetno(od, konec));
-    const [istiDan, drugiDan] = [danOd(od, pas), naslednjiDan(od)]
-      .map((d) => naDan('do', d).filter((konec) => konec <= zdaj && verjetno(od, konec)));
-    return istiDan.length ? istiDan : drugiDan;
+  /** Verjetne razlage [od, do], ki se začnejo `n` dni od izbranega dne. Več jih je samo, kadar je ura na ta dan dvakrat. */
+  const razlage = (n) => {
+    if (!ure.od && n !== 0) return [];
+    const zacetni = ure.od ? premakniDan(dan, n) : danOd(vnos.od, pas);
+    const konciPo = (od) => {
+      if (!ure.do) return [vnos.do ?? zdaj].filter((konec) => verjetno(od, konec));
+      const [istiDan, naslednji] = [zacetni, premakniDan(zacetni, 1)].map((d) => naDan('do', d).filter((konec) => verjetno(od, konec)));
+      return istiDan.length ? istiDan : naslednji;
+    };
+    const vse = (ure.od ? naDan('od', zacetni) : [vnos.od]).flatMap((od) => konciPo(od).map((konec) => [od, konec]));
+    const pretekle = vse.filter(([od, konec]) => !(ure.od && od > zdaj) && !(ure.do && konec > zdaj));
+    return pretekle.length ? pretekle : vse;
   };
 
-  /** Se katera od razlag dotika starega zapisa (z okolico) ali prisotnosti izbranega dne? */
-  const okolica = stari ? [[stari[0] - OKOLICA, stari[1] + OKOLICA]] : znotraj;
-  const sodiZraven = (od) => konciPo(od).some((konec) => okolica.some(([zacetek, zadnja]) => od <= zadnja && konec >= zacetek));
-
-  const zacetkiPoDnevih = () => {
-    if (!ure.od) return [[vnos.od]];
-    const [isti, prejsnji, naslednji] = [0, -1, 1].map((n) => naDan('od', premakniDan(dan, n)));
-    const zraven = [isti, prejsnji, naslednji].map((zacetki) => zacetki.filter(sodiZraven));
-    return [...zraven, isti, ...(stari ? [prejsnji, naslednji] : [])];
+  /** Kaj je z razlago narobe? Polje, ki ga uporabnik ni vtipkal, ne more biti napačno. */
+  const zakajNe = ([od, konec]) => {
+    const ureNi = (polje, minuta) => {
+      if (!ure[polje]) return false;
+      const k = lokalno(minuta, pas);
+      return k.ura !== ure[polje].ura || k.minuta !== ure[polje].minuta;
+    };
+    if (ureNi('od', od)) return { napaka: 'ni-ure', polje: 'od' };
+    if (ureNi('do', konec)) return { napaka: 'ni-ure', polje: 'do' };
+    if (ure.od && od > zdaj) return { napaka: 'PRIHODNOST', polje: 'od' };
+    if (!ure.do || konec <= zdaj) return null;
+    const kmalu = danOd(konec, pas) === danOd(od, pas) || konec - zdaj <= OKOLICA;
+    return { napaka: kmalu ? 'PRIHODNOST' : 'VRSTNI_RED', polje: 'do' };
   };
 
-  // Zapis, ki je bil že prej predolg, se sme še podaljšati, vendar šele, če krajše razlage ni.
+  const seTece = (odhod) => odhod >= zdaj;
+  const okolica = stari ? [[stari[0] - OKOLICA, stari[1] + OKOLICA]] : znotraj.map(([prihod, odhod]) => [prihod, seTece(odhod) ? odhod + OKOLICA : odhod]);
+  const seDotika = (n) => razlage(n).some(([od, konec]) => okolica.some(([zacetek, zadnja]) => od <= zadnja && konec >= zacetek));
+  const jeZnotraj = (n) => razlage(n).some(([od, konec]) => znotraj.some(([prihod, odhod]) => od >= prihod && od <= odhod && (konec <= odhod || seTece(odhod))));
+
+  /** Dnevi (odmik od izbranega), na katerih bi zapis lahko bil. Več kot en pomeni, da mora izbrati uporabnik. */
+  const mogociDnevi = () => {
+    const ob = [0, -1, 1].filter(seDotika);
+    if (stari || ob.length === 0) return ob.length ? [ob[0]] : [0];
+    const samoSosednji = ob.length === 1 && ob[0] !== 0 && !jeZnotraj(ob[0]);
+    return samoSosednji && razlage(0).some((r) => !zakajNe(r)) ? [0, ...ob] : ob;
+  };
+
+  // Zapis, ki je bil že prej dolg, se sme podaljšati tudi čez 16 ur, vendar šele, če krajše razlage ni.
   for (const najvec of [NAJDALJSA_IZMENA, ...(stari ? [stari[1] - stari[0] + ODSTOPANJE] : [])]) {
     najvecCezPolnoc = najvec;
-    for (const zacetki of zacetkiPoDnevih()) {
-      const mozni = zacetki.filter((od) => konciPo(od).length > 0);
-      if (mozni.length === 2) return { izbira: mozni, polje: 'od' };
-      if (mozni.length === 1) {
-        const konci = konciPo(mozni[0]);
-        if (konci.length === 2) return { izbira: konci, polje: 'do' };
-        return { od: mozni[0], do: tece ? null : konci[0] };
-      }
+    const mozne = mogociDnevi().flatMap(razlage);
+    if (!mozne.length) continue;
+    const napake = mozne.map(zakajNe);
+    const napaka = napake.every(Boolean) ? napake[0] : napake.find((n) => n?.napaka === 'ni-ure');
+    if (napaka) return napaka;
+    for (const [mesto, polje] of ['od', 'do'].entries()) {
+      const razlicne = [...new Set(mozne.map((r) => r[mesto]))].sort((a, b) => a - b);
+      if (razlicne.length > 1) return { izbira: razlicne, polje };
     }
+    return { od: mozne[0][0], do: tece ? null : mozne[0][1] };
   }
 
-  // Nobena razlaga ni verjetna: povejmo, katero polje moti in zakaj.
-  const ureNi = (polje, d) => ure[polje] !== undefined && naDan(polje, d).length === 0;
-  if (ureNi('od', dan) || ureNi('od', premakniDan(dan, 1))) return { napaka: 'ni-ure', polje: 'od' };
-  const od = ure.od ? naDan('od', dan)[0] : vnos.od;
-  if (ureNi('do', danOd(od, pas)) || ureNi('do', naslednjiDan(od))) return { napaka: 'ni-ure', polje: 'do' };
-  if (od > zdaj) return { napaka: 'PRIHODNOST', polje: 'od' };
-  if (ure.do && naDan('do', danOd(od, pas))[0] > zdaj) return { napaka: 'PRIHODNOST', polje: 'do' };
+  // Nobena razlaga ni verjetna.
+  if (tece || (ure.od && naDan('od', dan)[0] > zdaj)) return { napaka: 'PRIHODNOST', polje: 'od' };
   return { napaka: 'VRSTNI_RED', polje: ure.do ? 'do' : 'od' };
 }
 
@@ -95,10 +123,8 @@ export function razresiOdhod(besedilo, { pas, konec, odseki }, zdaj) {
   const zacetek = odseki[odseki.length - 1].zacetek;
   const r = razresiObdobje({ od: zacetek, do: besedilo }, { stari: [zacetek, konec], zdaj }, pas);
   if (r.do !== undefined) return { minuta: r.do };
-  if (r.napaka === 'VRSTNI_RED' || r.napaka === 'PRIHODNOST') {
-    const { ura, minuta } = preberiUro(besedilo);
-    const prej = kandidatiZaUro(ura, minuta, odseki[0].zacetek + 1, zacetek, pas);
-    if (prej.length) return { minuta: prej[prej.length - 1] };
-  }
-  return r;
+  if (r.izbira || r.napaka === 'oblika') return r;
+  const prej = razresiUro(besedilo, { od: odseki[0].zacetek + 1, do: zacetek, blizu: zacetek }, pas);
+  if (prej.minuta !== undefined) return prej;
+  return prej.napaka === 'izven' ? r : { ...prej, polje: 'do' };
 }

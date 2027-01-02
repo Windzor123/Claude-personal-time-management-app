@@ -1,7 +1,7 @@
 // Zaslon »Zdaj«: kaj teče, popravki tekočega zapisa in ploščice za preklop z enim dotikom.
 
 import { danOd, izpisDneva, izpisTrajanja, izpisUre } from './cas.js';
-import { casi, dnevov, imeDejavnosti, imeOdseka, imePredmeta, kdaj, opisSpremembe, kajTece, zakajVprasamo } from './besedila.js';
+import { casi, dnevov, imeDejavnosti, imeOdseka, imePredmeta, kdaj, opisSpremembe, kajTece, zVeliko, zakajVprasamo } from './besedila.js';
 import { enkrat, gumb, h, narisi, stikalo } from './gradniki.js';
 import { drzi, koncalSemPrej, odselSem, vmesDrugoDelo, zacelSemPrej } from './okna.js';
 import { odpriZapis, urediZapis } from './okno-zapis.js';
@@ -101,10 +101,11 @@ export function zaslonZdaj(app) {
     const loceno = !zadnja && naIPhonu && !zIkone(); // aplikacija z ikone ima na iPhonu svojo shrambo
     const svez = zadnja && zdaj - zadnja.konec <= KONCAL_PREJ_NAJVEC;
     const dan = svez && povzetekDneva(stanje.prisotnosti, danPrisotnosti(zadnja), zdaj);
+    const katerega = dan && (dan.dan === danOd(zdaj, app.pas()) ? 'Danes' : `${zVeliko(izpisDneva(dan.dan))}:`);
     const model = svez
       ? {
         naslov: `Konec dela ob ${izpisUre(zadnja.konec, zadnja.pas)}`,
-        besedilo: `Ta dan ${izpisTrajanja(dan.delo)} dela${dan.izredno ? `, od tega izredno ${izpisTrajanja(dan.izredno)}` : ''}.`,
+        besedilo: `${katerega} ${izpisTrajanja(dan.delo)} dela${dan.izredno ? `, od tega izredno ${izpisTrajanja(dan.izredno)}` : ''}.`,
         popravek: true,
       }
       : loceno ? {

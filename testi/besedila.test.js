@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { dnevov, zapisov, casi, kdaj, opisNapake, opisSpremembe, kajVelja, opisZapisa, imeOdseka, podrobnosti, posledice, zakajVprasamo } from '../js/besedila.js';
+import { dnevov, zapisov, casi, kdaj, opisNapake, opisSpremembe, kajVelja, katera, opisZapisa, imeOdseka, podrobnosti, posledice, zakajVprasamo } from '../js/besedila.js';
 import { Napaka, dodaj, izbrisi, konecDela, potrdi, preklopi, uredi, vprasanje } from '../js/prisotnost.js';
 import { LJ, ODMOR, delo, u } from './pomoc.js';
 
@@ -71,13 +71,23 @@ describe('zakajVprasamo: vprašanje o zapisu pove razlog z resničnimi številka
   test('končan zapis, ki je trajal vsaj 4 ure', () => {
     assert.equal(zakaj(dotiki(['7:00', 'plan'], ['11:00', 'sest']), '11:01'), `Zapis traja 4${P}h.`);
   });
-  test('končan zapis, ki ga je popravek skrajšal pod 4 ure, pove samo trajanje', () => {
-    const ps = dotiki(['7:00', 'plan'], ['8:00', 'sest'], ['12:30', null]);
-    const krajsi = uredi(ps, ps[0].odseki[0].id, { do: u('9:00') }, u('12:31'));
-    assert.equal(zakaj(krajsi, '12:31'), `Zapis traja 3${P}h 30${P}min.`);
-  });
   test('krajši zapis, ki se je končal po 12 urah od prihoda', () => {
     assert.equal(zakaj(dotiki(['7:00', 'plan'], ['10:30', 'sest'], ['14:00', 'plan'], ['17:30', 'sest'], ['19:10', null]), '19:11'), `Zapis se konča 12${P}h 10${P}min po prihodu.`);
+  });
+});
+
+describe('katera: vprašanje, kadar vpisana ura ni enolična', () => {
+  const OKTOBER = Date.UTC(2026, 9, 25, 0, 30) / 60000; // nedelja, 25. 10. 2026, prvič 2:30
+  test('v noči premika ure', () => {
+    assert.deepEqual(katera([OKTOBER, OKTOBER + 60], LJ), { vprasanje: 'To noč je bila ta ura dvakrat. Katera velja?', napisi: ['Pred premikom ure', 'Po premiku ure'] });
+  });
+  test('ista ura na dveh ali več dnevih', () => {
+    assert.deepEqual(katera([u('6:00'), u('+1 6:00')], LJ), { vprasanje: 'Kateri dan?', napisi: [`Četrtek, 31.${P}12.`, `Petek, 1.${P}1.`] });
+    assert.equal(katera([u('-1 6:00'), u('6:00'), u('+1 6:00')], LJ).napisi.length, 3);
+  });
+  test('na dveh dnevih, na enem od njih dvakrat', () => {
+    assert.deepEqual(katera([OKTOBER - 1440, OKTOBER, OKTOBER + 60], LJ).napisi,
+      [`Sobota, 24.${P}10.`, `Nedelja, 25.${P}10., pred premikom ure`, `Nedelja, 25.${P}10., po premiku ure`]);
   });
 });
 
@@ -103,6 +113,14 @@ describe('posledice: kaj bo popravek naredil z drugimi zapisi', () => {
     assert.deepEqual(besedila(uredi(prazen.prisotnosti, id('8:00'), { od: u('7:55') }, u('14:00'))), ['Vzdrževalna dela: 7:55–9:42, prej 8:00–9:42.']);
     assert.deepEqual(besedila(uredi(prazen.prisotnosti, id('8:00'), { do: u('8:30') }, u('14:00'))), ['Vzdrževalna dela: 8:00–8:30, prej 8:00–9:42.', 'Nezabeleženo: 8:30–10:30.']);
     assert.deepEqual(besedila(dodaj(prazen.prisotnosti, delo('plan'), u('9:50'), u('10:00'), u('14:00'), LJ)), [], 'krajši ostanek praznega ni novost');
+  });
+  test('obdobje, dolgo vsaj 24 ur, pove trajanje in datum', () => {
+    const vikend = dotiki(['14:30', 'vzdr'], ['+3 16:05', 'plan']);
+    const potem = uredi(vikend, vikend[0].odseki[0].id, { do: u('16:00') }, u('+3 16:10'));
+    assert.deepEqual(posledice({ prisotnosti: vikend, dejavnosti: IMENA }, potem, u('+3 16:10'), LJ).map((v) => v.besedilo), [
+      `Vzdrževalna dela: 14:30–16:00, prej 73${P}h 35${P}min, od 14:30 (31.${P}12.).`,
+      `Nezabeleženo: 72${P}h 5${P}min, od 16:00 (31.${P}12.).`,
+    ]);
   });
   test('brez vpliva na druge ni vrstic', () => assert.deepEqual(opis(dodaj(ps, ODMOR, u('7:00'), u('7:30'), u('14:00'), LJ)), []));
 });

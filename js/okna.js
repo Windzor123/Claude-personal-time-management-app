@@ -1,7 +1,7 @@
 // Kratka okna: »Začel sem prej«, »Končal sem prej«, odgovori na vprašanje o predolgem zapisu in razdelitev.
 
 import { danOd, izpisDneva, izpisTrajanja, izpisUre, razresiUro } from './cas.js';
-import { casi, imeOdseka, kajVelja, opisNapake, opisZapisa, posledice } from './besedila.js';
+import { casi, imeOdseka, kajVelja, katera, opisNapake, opisZapisa, posledice } from './besedila.js';
 import { gumb, h, izbiraEne, odpriOkno, poljeUre } from './gradniki.js';
 import { odselOb, potrdi, premakniOdhod, razdeli, uredi, vmesOb, zahtevajOdsek } from './prisotnost.js';
 import { razresiObdobje, razresiOdhod } from './vnos.js';
@@ -10,9 +10,11 @@ const KORAKI = [5, 15, 30, 60];
 
 export const razlaga = (vrstice) => vrstice.map(({ besedilo, izbris }) => h('p', { class: izbris ? 'napaka' : 'tiho' }, besedilo));
 
-/** Vprašanje v noči premika ure; `doloci(minuta)` sprejme izbrano. */
-export const katera = ([prva, druga], doloci) => [h('p', {}, 'To noč je bila ta ura dvakrat. Katera velja?'), h('div', { class: 'vrsta' },
-  gumb('tipka nizka', 'Pred premikom ure', () => doloci(prva)), gumb('tipka nizka', 'Po premiku ure', () => doloci(druga)))];
+/** Vprašanje z gumbom za vsak mogoči trenutek; `doloci(minuta)` sprejme izbranega. */
+export function izbiraTrenutka(moznosti, pas, doloci) {
+  const { vprasanje, napisi } = katera(moznosti, pas);
+  return [h('p', {}, vprasanje), h('div', { class: 'vrsta' }, moznosti.map((m, i) => gumb('tipka nizka', napisi[i], () => doloci(m))))];
+}
 
 /**
  * Polje za eno uro z razlago pod njim: kateri dan to je in kaj se bo spremenilo.
@@ -33,7 +35,7 @@ function uraZRazlago(app, oznaka, pas, razresi, razlozi, potrdi) {
     const vnos = polje.vrednost();
     const zdaj = app.zdaj();
     const r = typeof vnos === 'number' ? { minuta: vnos } : razresi(vnos, zdaj);
-    if (r.izbira) { izid.replaceChildren(...katera(r.izbira, (m) => { polje.doloci(m); preveri(); })); return; }
+    if (r.izbira) { izid.replaceChildren(...izbiraTrenutka(r.izbira, pas, (m) => { polje.doloci(m); preveri(); })); return; }
     if (r.napaka) { napaka(opisNapake({ koda: r.napaka, podatki: r }, pas)); return; }
     try {
       izid.replaceChildren(...razlaga([{ besedilo: izpisDneva(danOd(r.minuta, pas)) }, ...razlozi(r.minuta, zdaj)]));

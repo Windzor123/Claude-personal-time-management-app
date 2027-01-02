@@ -365,8 +365,10 @@ fieldset .moznosti { display: grid; grid-template-columns: repeat(auto-fill, min
 .kljukica { appearance: none; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; margin: 0; border: 2px solid var(--pisava); border-radius: .2rem; background: var(--ploskev); cursor: pointer; }
 .kljukica:checked::before { width: .95rem; height: .95rem; }
 
+/* Razlaga vpisane ure ne sme premakniti tega, kar je pod njo in morda že pod prstom. */
 .izid { min-height: 1.35rem; margin-top: .5rem; scroll-margin: 4rem; }
-dialog.celo .izid { min-height: 4.9rem; } /* razlaga ne premakne dejavnosti pod prstom */
+.ura-z-razlago .izid { min-height: 3.2rem; }
+dialog.celo .izid { min-height: 4.9rem; }
 .napaka { font-weight: 700; }
 
 .skrito { position: absolute; width: 1px; height: 1px; opacity: 0; }

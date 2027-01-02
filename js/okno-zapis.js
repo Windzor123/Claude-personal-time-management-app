@@ -1,15 +1,18 @@
 // Okna enega zapisa: vprašanje, ali drži, obrazec za popravek in dodajanje pozabljenega.
 
 import { danOd, izpisDneva, izpisTrajanja, izpisUre } from './cas.js';
-import { casi, imeOdseka, imePredmeta, opisNapake, kajTece, opisZapisa, posledice, zakajVprasamo } from './besedila.js';
+import { casi, imeOdseka, imePredmeta, opisNapake, kajTece, opisZapisa, posledice, zVeliko, zakajVprasamo } from './besedila.js';
 import { gumb, h, izbiraEne, kljukica, narisi, odpriOkno, poljeUre, vprasaj } from './gradniki.js';
-import { drzi, katera, odselSem, razdeliZapis, razlaga, vmesDrugoDelo } from './okna.js';
+import { drzi, izbiraTrenutka, odselSem, razdeliZapis, razlaga, vmesDrugoDelo } from './okna.js';
 import { predlaganiPredmeti, prisotnostiDneva } from './povzetek.js';
 import { caka, dodaj, izbrisi, izvzemi, potrdi, preklopi, tekoci, uredi, zahtevajOdsek } from './prisotnost.js';
 import { sPredmetom } from './stanje.js';
 import { razresiObdobje } from './vnos.js';
 
-/** Dotik zapisa: dokler čaka na odgovor, ima vprašanje prednost pred obrazcem. */
+/**
+ * Dotik zapisa: dokler čaka na odgovor, ima vprašanje prednost pred obrazcem.
+ * Vrne začetek zapisa, če ga je uporabnik v obrazcu shranil, sicer undefined; enako urediZapis in dodajZapis.
+ */
 export const odpriZapis = (app, odsekId) => (caka(app.stanje.prisotnosti, odsekId, app.zdaj()) ? vprasajAliDrzi : urediZapis)(app, odsekId);
 
 async function vprasajAliDrzi(app, odsekId) {
@@ -24,6 +27,7 @@ async function vprasajAliDrzi(app, odsekId) {
       gumb('tipka', 'Popravi zapis', () => odgovori(urediZapis)),
       gumb('tipka konec', 'Odgovorim pozneje', () => odgovori())),
   ]);
+  if (izbrano === urediZapis) return urediZapis(app, odsekId);
   await izbrano?.(app, odsekId);
 }
 
@@ -79,7 +83,7 @@ function obrazec(app, opis) {
       const zdaj = app.zdaj();
       const r = opis.razresi({ od: od.vrednost(), do: opis.tece ? null : do_.vrednost() }, zdaj);
       if (r.izbira) {
-        izid.replaceChildren(...katera(r.izbira, (m) => { polja[r.polje].doloci(m); osvezi(); }));
+        izid.replaceChildren(...izbiraTrenutka(r.izbira, opis.pas, (m) => { polja[r.polje].doloci(m); osvezi(); }));
         if (zahtevaj) izid.scrollIntoView({ block: 'nearest' });
         return null;
       }
@@ -101,7 +105,7 @@ function obrazec(app, opis) {
         const novo = opis.uveljavi(s, r, lastnosti, zdaj);
         return opis.obvestilo ? { ...novo, prisotnosti: potrdi(novo.prisotnosti, opis.brezId, zdaj) } : novo;
       };
-      if (r && await app.spremeni(uveljavi, `${opis.dejanje} ${imeOdseka(app.stanje, lastnosti)}, ${casi(r.od, r.do, opis.pas)}`)) odgovori();
+      if (r && await app.spremeni(uveljavi, `${opis.dejanje} ${imeOdseka(app.stanje, lastnosti)}, ${casi(r.od, r.do, opis.pas)}`)) odgovori(r.od);
     }
 
     const sPopravki = () => {
@@ -172,7 +176,7 @@ export async function urediZapis(app, odsekId) {
     if (await app.spremeni((s) => ({ prisotnosti: izbrisi(s.prisotnosti, odsekId) }), `Izbrisan zapis ${imeOdseka(stanje, odsek)}, ${casi(od, do_, pas)}`, [odsekId])) zapri();
   });
 
-  await obrazec(app, {
+  return obrazec(app, {
     naslov: tece ? 'Tekoči zapis' : 'Zapis',
     dejanje: 'Popravljen zapis',
     pas, od, do: do_, tece, brezId: odsekId,
@@ -193,7 +197,7 @@ function gumbOdsotnosti(app, odsekId, zapri) {
   const opis = [mesto > 0 && `odhod ob ${izpisUre(od, pas)}`, mesto < odseki.length - 1 && `prihod ob ${izpisUre(do_, pas)}`].filter(Boolean).join(', ')
     || `izbrisan prihod–odhod ${casi(od, do_, pas)}`;
   return gumb('tipka nizka sredinska polna', `Od ${izpisUre(od, pas)} do ${izpisUre(do_, pas)} nisem bil v službi`, async () => {
-    if (await app.spremeni((s) => ({ prisotnosti: izvzemi(s.prisotnosti, odsekId) }), opis[0].toUpperCase() + opis.slice(1))) zapri();
+    if (await app.spremeni((s) => ({ prisotnosti: izvzemi(s.prisotnosti, odsekId) }), zVeliko(opis))) zapri();
   });
 }
 
@@ -201,7 +205,7 @@ function gumbOdsotnosti(app, odsekId, zapri) {
 export async function dodajZapis(app, dan, prazen = null) {
   const dneva = prisotnostiDneva(app.stanje.prisotnosti, dan);
   const pas = dneva[0]?.pas ?? app.pas();
-  await obrazec(app, {
+  return obrazec(app, {
     naslov: 'Nov zapis',
     dejanje: 'Dodan zapis',
     pas, od: prazen?.od ?? null, do: prazen?.do ?? null, tece: false, zacetek: 'Začetek', konec: 'Konec',

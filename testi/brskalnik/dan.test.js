@@ -243,6 +243,35 @@ describe('pregled dneva', { timeout: 180_000, concurrency: 2 }, () => {
     assert.equal(await datum(a), 'četrtek, 31. 12. 2026');
   });
 
+  test('po dodajanju pokaže dan, h kateremu zapis spada: nočni izmeni podaljšan konec je njen', async (t) => {
+    const a = await zacni(t, '2026-12-29 22:00');
+    await a.dan(['22:00', 'Nadzor izvajalcev'], ['2026-12-30 1:00', 'Vzdrževalna dela'], ['4:00', 'Planiranje'], ['6:00', 'Konec dela'], ['15:00', 'Dan', 'Naslednji dan']);
+    const dodaj = async (od, do_) => {
+      await a.tapni('Dodaj zapis');
+      await a.vpisi('Začetek', od);
+      await a.vpisi('Konec', do_);
+      await a.izberi('Sestanek');
+      await a.tapni('Shrani');
+      await a.zaprtoOkno();
+      return datum(a);
+    };
+    assert.equal(await dodaj('700', '1000'), 'sreda, 30. 12. 2026');
+    assert.equal(await dodaj('600', '700'), 'torek, 29. 12. 2026');
+    assert.deepEqual((await seznam(a)).slice(-2), ['6:00–7:00 Sestanek 1 h', '7:00–10:00 Sestanek 3 h']);
+  });
+
+  test('popravljenemu zapisu sledi na drug dan, čeprav drugi ostanejo na prikazanem', async (t) => {
+    const a = await zacni(t, '2026-12-30 0:10');
+    await a.dan(['0:10', 'Vzdrževalna dela'], ['1:00', 'Konec dela'], ['6:55', 'Planiranje'], ['9:00', 'Konec dela', 'Dan']);
+    await odpriZapis(a, 'Vzdrževalna dela');
+    await a.vpisi('Začetek (prihod)', '2350');
+    await a.okno().getByText('torek, 29. 12. 2026, 1 h 10 min').waitFor();
+    await a.tapni('Shrani');
+    await a.zaprtoOkno();
+    assert.equal(await datum(a), 'torek, 29. 12. 2026');
+    assert.deepEqual(await seznam(a), ['23:50–1:00 Vzdrževalna dela 1 h 10 min']);
+  });
+
   test('če popravljeni zapis preide na drug dan, pokaže tega', async (t) => {
     const a = await zacni(t, '2026-12-30 15:00');
     await a.dan(['15:00', 'Sestanek'], ['2026-12-31 7:05', 'Dan']);

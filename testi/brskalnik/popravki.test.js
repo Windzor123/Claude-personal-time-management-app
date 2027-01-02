@@ -49,6 +49,14 @@ describe('»Začel sem prej« in »Končal sem prej«', { timeout: 120_000, conc
     assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '8:37 Sestanek', '…']);
   });
 
+  test('vpisano uro popraviš tako, da se polja še enkrat dotakneš in vpišeš novo', async (t) => {
+    const a = await zacni(t);
+    await a.dan(['7:00', 'Planiranje'], ['9:00', 'Sestanek'], ['9:05', 'Začel sem prej']);
+    await a.vpisi('Ob točni uri', '837');
+    await a.vpisi('Ob točni uri', '841');
+    assert.equal(await vrednost(a, 'Ob točni uri'), '8:41');
+  });
+
   test('ure v prihodnosti in nesmiselnega vnosa ne sprejme, pove pa, kaj je narobe', async (t) => {
     const a = await zacni(t);
     await a.dan(['7:00', 'Planiranje', 'Začel sem prej', 'Potrdi']);
@@ -277,6 +285,26 @@ describe('obrazec zapisa', { timeout: 120_000, concurrency: 2 }, () => {
     assert.deepEqual(await a.zapisi(), ['22:00 Nadzor izvajalcev', '1:30 odmor', '2:00 Nadzor izvajalcev', '→ 6:00']);
   });
 
+  for (const [dan, zapisi] of [
+    ['Sreda, 30. 12.', ['6:00 Planiranje', '→ 7:00', '22:00 Nadzor izvajalcev', '→ 6:00']],
+    ['Četrtek, 31. 12.', ['22:00 Nadzor izvajalcev', '6:00 Planiranje', '→ 7:00']],
+  ]) {
+    test(`dodan zapis ob uri, ko se nočna izmena konča, je lahko pred njo ali po njej; izbereš »${dan}«`, async (t) => {
+      const a = await zacni(t, '2026-12-30 22:00');
+      await a.dan(['22:00', 'Nadzor izvajalcev'], ['2026-12-31 6:00', 'Konec dela'], ['9:00', 'Dan', 'Dodaj zapis']);
+      await a.vpisi('Začetek', '600');
+      await a.vpisi('Konec', '700');
+      await a.izberi('Planiranje');
+      await a.tapni('Shrani');
+      await a.okno().getByText('Kateri dan?').waitFor();
+      await a.tapni(dan);
+      await a.okno().getByText(`${dan.toLowerCase()} 2026, 1 h`).waitFor();
+      await a.tapni('Shrani');
+      await a.zaprtoOkno();
+      assert.deepEqual(await a.zapisi(), zapisi);
+    });
+  }
+
   test('pozabljen zapis dodaš tudi na dan brez prihoda', async (t) => {
     const a = await zacni(t, '2026-12-31 7:00');
     await a.tapni('Dan', 'Prejšnji dan', 'Prejšnji dan', 'Dodaj zapis');
@@ -386,6 +414,17 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
     await a.zaprtoOkno();
     assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '8:00 Sestanek', '9:15 Tehnične rešitve', '…']);
     assert.equal(await a.gumb('Drži').count(), 0);
+  });
+
+  test('razlaga vpisane ure dejavnosti pod prstom ne premakne', async (t) => {
+    const a = await cezNoc(t);
+    await a.stran.setViewportSize({ width: 407, height: 480 }); // odprta tipkovnica
+    await a.tapni('Drugo delo od …');
+    const mesto = async () => Math.round((await a.stran.getByRole('radio', { name: 'Sestanek', exact: true }).boundingBox()).y);
+    const prej = await mesto();
+    await a.vpisi('Od ure', '1600');
+    await a.okno().getByText('Sestanek: 15:00–16:00.').waitFor();
+    assert.equal(await mesto(), prej);
   });
 
   test('čez noč pozabljen zapis: nov dotik ne čaka, vprašanje z datumom ostane, »Nadaljuj« tudi', async (t) => {

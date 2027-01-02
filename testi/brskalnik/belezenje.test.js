@@ -25,14 +25,14 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
     assert.deepEqual([await a.gumb('Odmor').isDisabled(), await a.gumb('Konec dela').isDisabled()], [true, true]);
     await a.dan(['6:55', 'Vzdrževalna dela'], ['9:30', 'Odmor'], ['10:00', 'Vzdrževalna dela'], ['11:00', 'Konec dela']);
     assert.deepEqual(await a.zapisi(), ['6:55 Vzdrževalna dela', '9:30 odmor', '10:00 Vzdrževalna dela', '→ 11:00']);
-    assert.deepEqual((await a.vrstice('#tekoci')).slice(0, 2), ['Konec dela ob 11:00', 'Ta dan 3 h 35 min dela.']);
+    assert.deepEqual((await a.vrstice('#tekoci')).slice(0, 2), ['Konec dela ob 11:00', 'Danes 3 h 35 min dela.']);
     assert.deepEqual([await a.gumb('Odmor').isDisabled(), await a.gumb('Konec dela').isDisabled()], [true, true]);
   });
 
-  test('po odhodu še 12 ur ponuja »Končal sem prej«, nato pove datum zadnjega odhoda', async (t) => {
+  test('po odhodu še 12 ur ponuja »Končal sem prej«, nato pove datum zadnjega odhoda; po polnoči pove, za kateri dan so ure', async (t) => {
     const a = await zacni(t, '2026-12-30 7:00');
     await a.dan(['7:00', 'Planiranje', 'Izredno'], ['15:05', 'Konec dela'], ['2026-12-31 3:05']);
-    assert.deepEqual(await a.vrstice('#tekoci'), ['Konec dela ob 15:05', 'Ta dan 8 h 5 min dela, od tega izredno 8 h 5 min.', 'Končal sem prej']);
+    assert.deepEqual(await a.vrstice('#tekoci'), ['Konec dela ob 15:05', 'Sreda, 30. 12. 2026: 8 h 5 min dela, od tega izredno 8 h 5 min.', 'Končal sem prej']);
     await a.ob('3:06');
     assert.deepEqual(await a.vrstice('#tekoci'), ['Zdaj se nič ne beleži', 'Zadnji odhod: sreda, 30. 12. 2026, ob 15:05.']);
   });
@@ -63,6 +63,7 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
     await a.dan(['7:30', 'Sestanek'], ['11:45']); await preveri('vprašanje po štirih urah');
     await a.dan(['11:46', 'Planiranje']); await preveri('vprašanje za končan zapis');
     await a.dan(['12:00', 'Konec dela']); await preveri('konec dela');
+    await a.ob('2026-12-21 0:00'); await preveri('konec dela, po polnoči');
     await a.ob('2026-12-21 7:00'); await preveri('naslednje jutro');
     await a.dan(['2026-12-31 7:00', 'Sestanek'], ['11:00']);
     assert.equal(await a.stran.locator('#obvestila button').count(), 1);
@@ -331,6 +332,30 @@ describe('dvojni dotik', { timeout: 120_000, concurrency: 2 }, () => {
     await a.dvakratTapni(a.gumb('Razveljavi'));
     assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '…']);
     assert.equal(await a.gumb('Ponovi').count(), 1);
+  });
+
+  test('»Shrani« ne zamenja dneva s puščico, ki je bila pod oknom', async (t) => {
+    const a = await zacni(t);
+    await a.tapni('Dan', 'Prejšnji dan', 'Prejšnji dan', 'Dodaj zapis');
+    await a.vpisi('Začetek', '700');
+    await a.vpisi('Konec', '900');
+    await a.izberi('Sestanek');
+    const zadet = await a.stran.evaluate(async () => { // drugi dotik takoj, ko se okno zapre
+      const r = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Shrani').getBoundingClientRect();
+      const mesto = { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+      const dotik = () => {
+        const gumb = document.elementFromPoint(mesto.clientX, mesto.clientY).closest('button');
+        gumb.dispatchEvent(new PointerEvent('pointerdown', mesto));
+        gumb.dispatchEvent(new MouseEvent('click', mesto));
+        return gumb.getAttribute('aria-label');
+      };
+      dotik();
+      while (document.querySelector('dialog')) await new Promise(requestAnimationFrame);
+      return dotik();
+    });
+    assert.equal(zadet, 'Naslednji dan');
+    await a.stanje();
+    assert.match(await a.stran.locator('.datum').textContent(), /^torek, 29\.\s12\./);
   });
 
   test('puščici za dan pa se odzoveta na vsak dotik', async (t) => {

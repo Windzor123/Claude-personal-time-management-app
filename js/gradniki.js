@@ -58,21 +58,24 @@ const DVOJNI_DOTIK_PX = 40;
 
 /**
  * Drugi dotik na istem mestu prezre. Sicer bi zadel gumb, ki se je pod prstom pojavil šele po prvem: ploščico pod
- * pravkar zaprtim oknom ali »Izbriši« v pravkar odprtem. Izjema so gumbi z data-ponavljaj, npr. puščici za dan.
+ * pravkar zaprtim oknom ali »Izbriši« v pravkar odprtem. Izjema je ponovljen dotik gumba z data-ponavljaj, npr.
+ * puščice za dan.
  */
 export function prezriDvojneDotike() {
-  let prejsnji = null;
+  let prejsnji = null; // { x, y, ponavljaj: gumb, ki sprejme tudi naslednji dotik }
   let dotik = false;
   let ura;
   addEventListener('pointerdown', () => { dotik = true; }, true);
   addEventListener('click', (e) => {
     if (!dotik) return; // tipkovnica ali klik, ki ga je oznaka posredovala svojemu polju
     dotik = false;
+    const ponavljaj = e.target.closest('[data-ponavljaj]');
     const dvojni = prejsnji && Math.hypot(e.clientX - prejsnji.x, e.clientY - prejsnji.y) < DVOJNI_DOTIK_PX;
-    prejsnji = { x: e.clientX, y: e.clientY };
+    const prezri = dvojni && !(ponavljaj && ponavljaj === prejsnji.ponavljaj);
+    prejsnji = { x: e.clientX, y: e.clientY, ponavljaj: prezri ? null : ponavljaj };
     clearTimeout(ura);
     ura = setTimeout(() => { prejsnji = null; }, DVOJNI_DOTIK_MS);
-    if (dvojni && !e.target.closest('[data-ponavljaj]')) { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (prezri) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 }
 
@@ -134,7 +137,7 @@ export function poljeUre(oznaka, minuta, pas, { onspremembe = () => {}, izkloplj
   });
   const pokazi = () => { vnos.value = natancna === null ? namestoUre : izpisUre(natancna, pas); };
   pokazi();
-  vnos.addEventListener('focus', () => vnos.select());
+  for (const dogodek of ['focus', 'click']) vnos.addEventListener(dogodek, () => vnos.select()); // nova ura nadomesti staro
   vnos.addEventListener('input', () => {
     natancna = null;
     if (vnos.selectionStart === vnos.value.length) vnos.value = oblikujMedTipkanjem(vnos.value);

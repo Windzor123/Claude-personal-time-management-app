@@ -33,11 +33,19 @@ describe('urejanje: vtipkana ura dobi pravi datum', () => {
     assert.deepEqual(uredi('+1 0:20', '+1 1:00', { od: '23:10', do: '0:10' }, '+3 12:00'), obdobje('23:10', '+1 0:10'));
     assert.deepEqual(uredi('22:00', '+1 6:00', { od: '5:00', do: '5:30' }, '+2 12:00'), obdobje('+1 5:00', '+1 5:30'));
   });
+  test('k staremu zapisu sodi, kar je od njega oddaljeno največ 3 ure', () => {
+    assert.deepEqual(uredi('+1 3:30', '+1 4:30', { od: '23:30', do: '0:30' }, '+3 12:00'), obdobje('23:30', '+1 0:30'));
+    assert.deepEqual(uredi('+1 3:30', '+1 4:30', { od: '23:30', do: '0:29' }, '+3 12:00'), obdobje('+1 23:30', '+2 0:29'));
+  });
+  test('če bi zapis sodil k staremu na dveh dnevih, ostane na istem datumu', () => {
+    assert.deepEqual(uredi('8:00', '23:00', { od: '23:30', do: '5:30' }, '+3 12:00'), obdobje('23:30', '+1 5:30'));
+  });
   test('ura daleč od starega zapisa ostane na istem datumu', () => {
     assert.deepEqual(uredi('+1 6:00', '+1 7:00', { od: '19:00', do: '20:00' }, '+3 12:00'), obdobje('+1 19:00', '+1 20:00'));
   });
   test('zapis, ki je že prej trajal dlje od izmene, se sme še podaljšati, kratek pa ne čez 16 ur', () => {
     assert.deepEqual(uredi('15:00', '+1 8:00', { od: '9:00' }, '+1 12:00'), obdobje('9:00', '+1 8:00'));
+    assert.deepEqual(uredi('16:00', '+1 7:00', { od: '14:00' }, '+1 12:00'), obdobje('14:00', '+1 7:00'));
     assert.deepEqual(uredi('15:00', '16:00', { do: '7:00' }, '+1 12:00'), obdobje('15:00', '+1 7:00'));
     assert.deepEqual(uredi('15:00', '16:00', { do: '7:01' }, '+1 12:00'), { napaka: 'VRSTNI_RED', polje: 'do' });
   });
@@ -54,11 +62,22 @@ describe('urejanje: vtipkana ura dobi pravi datum', () => {
     assert.deepEqual(uredi('8:00', '9:00', { do: '9:00' }, '8:59'), { napaka: 'PRIHODNOST', polje: 'do' });
   });
   test('konec pred začetkom ni zapis čez noč, ampak napaka', () => {
-    assert.deepEqual(uredi('8:00', '9:00', { do: '7:00' }, '+2 12:00'), { napaka: 'VRSTNI_RED', polje: 'do' });
+    for (const ura of ['7:00', '8:00']) assert.deepEqual(uredi('8:00', '9:00', { do: ura }, '+2 12:00'), { napaka: 'VRSTNI_RED', polje: 'do' });
     assert.deepEqual(uredi('8:00', '9:00', { od: '9:30' }, '+2 12:00'), { napaka: 'VRSTNI_RED', polje: 'od' });
   });
   test('ura, ki je še ni bilo', () => {
     assert.deepEqual(uredi('8:00', '9:00', { do: '12:30' }, '12:00'), { napaka: 'PRIHODNOST', polje: 'do' });
+  });
+  test('popravek obeh ur, ki sega nekaj minut v prihodnost, ne postane včerajšnji zapis', () => {
+    const PRIHODNOST = { napaka: 'PRIHODNOST', polje: 'do' };
+    assert.deepEqual(uredi('20:22', '21:05', { od: '2010', do: '2115' }, '21:08'), PRIHODNOST);
+    assert.deepEqual(uredi('13:40', '14:40', { od: '13:30', do: '15:00' }, '14:50'), PRIHODNOST);
+    assert.deepEqual(uredi('7:00', '9:00', { od: '8:00', do: '10:00' }, '9:58'), PRIHODNOST);
+    assert.deepEqual(uredi('6:00', '7:00', { od: '19:00', do: '20:00' }, '12:00'), { napaka: 'PRIHODNOST', polje: 'od' });
+  });
+  test('ponoči: konec, ki bo šele čez nekaj minut, je v prihodnosti, in ne pred začetkom', () => {
+    assert.deepEqual(uredi('21:56', '+1 4:16', { do: '4:44' }, '+1 4:16'), { napaka: 'PRIHODNOST', polje: 'do' });
+    assert.deepEqual(uredi('15:00', '16:00', { do: '6:00' }, '17:00'), { napaka: 'VRSTNI_RED', polje: 'do' }, 'jutrišnja ura ni mišljena');
   });
   test('neberljiv vnos pove, katero polje', () => {
     assert.deepEqual(uredi('8:00', '9:00', { do: '9.7' }, '12:00'), { napaka: 'oblika', polje: 'do' });
@@ -75,6 +94,9 @@ describe('tekoči zapis: »Začel sem prej ob …«', () => {
   });
   test('ura v prihodnosti ne pomeni včerajšnje ure', () => {
     assert.deepEqual(uredi('10:05', null, { od: '10:30' }, '10:20'), { napaka: 'PRIHODNOST', polje: 'od' });
+  });
+  test('enako po polnoči, ko je zapis začel teči že prejšnji dan', () => {
+    for (const od of ['2:30', '6:00']) assert.deepEqual(uredi('23:45', null, { od }, '+1 2:10'), { napaka: 'PRIHODNOST', polje: 'od' });
   });
   test('pozabljen zapis, ki teče že dva dni', () => {
     assert.deepEqual(uredi('14:20', null, { od: '14:00' }, '+2 7:00'), obdobje('14:00', null));
@@ -98,6 +120,21 @@ describe('premik ure', () => {
   test('če je mogoča samo ena od dveh, ne sprašuje', () => {
     const druga = m('2026-10-25T02:30+01:00');
     assert.deepEqual(noc('2026-10-25T02:10+01:00', '2026-10-25T06:00+01:00', { do: '2:30' }), { od: m('2026-10-25T02:10+01:00'), do: druga });
+    const [od, staro, prva, zdaj] = ['01:00', '02:10', '02:30', '02:40'].map((ura) => m(`2026-10-25T${ura}+02:00`));
+    assert.deepEqual(razresiObdobje({ od, do: '2:30' }, { stari: [od, staro], zdaj }, LJ), { od, do: prva }, 'druge še ni bilo');
+  });
+  test('dodan zapis, ki pade v uro, ki je spomladi ni, ne pristane na prejšnjem dnevu', () => {
+    const [prihod, odhod, zdaj] = ['2027-03-27T22:00+01:00', '2027-03-28T06:00+02:00', '2027-03-28T15:00+02:00'].map(m);
+    const dodaj = (od, do_) => razresiObdobje({ od, do: do_ }, { dan: '2027-03-27', znotraj: [[prihod, odhod]], zdaj }, LJ);
+    assert.deepEqual(dodaj('1:00', '2:00'), { napaka: 'ni-ure', polje: 'do' });
+    assert.deepEqual(dodaj('2:30', '4:00'), { napaka: 'ni-ure', polje: 'od' });
+    assert.deepEqual(dodaj('2:10', '2:40'), { napaka: 'ni-ure', polje: 'od' });
+    assert.deepEqual(dodaj('1:00', '3:00'), { od: m('2027-03-28T01:00+01:00'), do: m('2027-03-28T03:00+02:00') });
+  });
+  test('ure, ki je spomladi ni, ne ponudi v izbiro', () => {
+    const znotraj = [['2027-03-27T22:00+01:00', '2027-03-28T01:59+01:00'].map(m)];
+    const r = razresiObdobje({ od: '2:30', do: '4:00' }, { dan: '2027-03-27', znotraj, zdaj: m('2027-03-28T15:00+02:00') }, LJ);
+    assert.deepEqual(r, { napaka: 'ni-ure', polje: 'od' });
   });
 });
 
@@ -112,14 +149,27 @@ describe('dodajanje zapisa na izbrani dan', () => {
     assert.deepEqual(dodaj({ od: '1:30', do: '2:00' }, izmena), obdobje('+1 1:30', '+1 2:00'));
     assert.deepEqual(dodaj({ od: '12:00', do: '13:00' }, izmena), obdobje('12:00', '13:00'));
   });
-  test('zapis, ki se dotika prihoda ali odhoda, sodi k tej prisotnosti', () => {
+  test('zapis, ki se na izbrani dan dotika prihoda ali odhoda ali pa se ne dotika ničesar, je na izbrani dan', () => {
     const izmena = [[u('22:00'), u('+1 6:00')]];
-    assert.deepEqual(dodaj({ od: '6:00', do: '7:00' }, izmena), obdobje('+1 6:00', '+1 7:00'), 'podaljšanje po odhodu');
-    assert.deepEqual(dodaj({ od: '6:01', do: '7:00' }, izmena), obdobje('6:01', '7:00'), 'brez stika velja izbrani dan');
     assert.deepEqual(dodaj({ od: '21:00', do: '22:00' }, izmena), obdobje('21:00', '22:00'), 'pred prihodom');
-    const klic = [[u('+1 0:40'), u('+1 2:00')]];
-    const naDanKlica = (vnos) => razresiObdobje(vnos, { dan: '2027-01-01', znotraj: klic, zdaj: u('+3 12:00') }, LJ);
-    assert.deepEqual(naDanKlica({ od: '23:30', do: '0:40' }), obdobje('23:30', '+1 0:40'), 'klic se je začel že pred polnočjo');
+    assert.deepEqual(dodaj({ od: '6:01', do: '7:00' }, izmena), obdobje('6:01', '7:00'), 'brez stika velja izbrani dan');
+  });
+  test('kadar bi zapis na sosednjem dnevu podaljšal prisotnost, mogoč pa je tudi na izbranem, izbere uporabnik', () => {
+    const izbira = (...casi) => ({ izbira: casi.map(u), polje: 'od' });
+    const izmena = [[u('22:00'), u('+1 6:00')]];
+    assert.deepEqual(dodaj({ od: '6:00', do: '7:00' }, izmena), izbira('6:00', '+1 6:00'));
+    assert.deepEqual(dodaj({ od: '6:00', do: '14:00' }, izmena), izbira('6:00', '+1 6:00'), 'dnevna izmena pred nočno ali po njej');
+    assert.deepEqual(dodaj({ od: '5:00', do: '6:30' }, izmena), izbira('5:00', '+1 5:00'));
+    const zgodnji = [[u('5:55'), u('14:00')]];
+    assert.deepEqual(dodaj({ od: '22:00', do: '6:00' }, zgodnji), izbira('-1 22:00', '22:00'), 'nočna izmena pred prihodom ali po odhodu');
+    assert.deepEqual(dodaj({ od: u('22:00'), do: '6:00' }, zgodnji), obdobje('22:00', '+1 6:00'), 'po izbiri');
+    assert.deepEqual(dodaj({ od: u('-1 22:00'), do: '6:00' }, zgodnji), obdobje('-1 22:00', '6:00'), 'po izbiri');
+    assert.deepEqual(dodaj({ od: '5:00', do: '6:55' }, [[u('6:55'), u('15:05')], ...izmena]), izbira('5:00', '+1 5:00'), 'dotika se dveh prisotnosti');
+  });
+  test('kadar je mogoč samo en dan, ne sprašuje', () => {
+    const klic = [[u('0:40'), u('2:00')]];
+    assert.deepEqual(dodaj({ od: '23:30', do: '0:40' }, klic, '8:00'), obdobje('-1 23:30', '0:40'), 'nocoj še ni bilo');
+    assert.deepEqual(dodaj({ od: '23:30', do: '0:40' }, klic, '+1 8:00'), { izbira: [u('-1 23:30'), u('23:30')], polje: 'od' });
   });
   test('ob vrzeli sredi izmene se spremeni samo vtipkano polje', () => {
     const izmena = [[u('22:00'), u('+1 6:00')]];
@@ -128,6 +178,15 @@ describe('dodajanje zapisa na izbrani dan', () => {
   });
   test('danes še ni mogoče dodati kasnejše ure', () => {
     assert.deepEqual(dodaj({ od: '13:00', do: '14:00' }, [], '12:00'), { napaka: 'PRIHODNOST', polje: 'od' });
+  });
+  test('med nočno izmeno konec, ki bo šele čez dve minuti, zapisa ne prestavi na prejšnjo noč', () => {
+    assert.deepEqual(dodaj({ od: '1:00', do: '2:00' }, [[u('22:00'), u('+1 1:58')]], '+1 1:58'), { napaka: 'PRIHODNOST', polje: 'do' });
+  });
+  test('med nočno izmeno zapis, ki naj bi se šele začel, ne pristane brez vprašanja na prejšnji noči', () => {
+    const tece = [[u('22:00'), u('+1 1:58')]];
+    assert.deepEqual(dodaj({ od: '2:00', do: '2:30' }, tece, '+1 1:58'), { izbira: [u('2:00'), u('+1 2:00')], polje: 'od' });
+    assert.deepEqual(dodaj({ od: u('+1 2:00'), do: '2:30' }, tece, '+1 1:58'), { napaka: 'PRIHODNOST', polje: 'do' }, 'po izbiri');
+    assert.deepEqual(dodaj({ od: '6:00', do: '7:00' }, tece, '+1 1:58'), obdobje('6:00', '7:00'), 'jutro pred izmeno');
   });
 });
 
@@ -151,6 +210,14 @@ describe('razresiOdhod: »Končal sem prej ob …«', () => {
   });
   test('ura po tem trenutku je še v prihodnosti', () => {
     assert.deepEqual(razresiOdhod('15:30', prisotnost('7:00', '14:50', '15:05'), u('15:10')), { napaka: 'PRIHODNOST', polje: 'do' });
+  });
+  test('v noči premika ure: pred zadnjim zapisom je bila ura enkrat, dvakrat ali nikoli', () => {
+    const noc = (prihod, zadnji, konec) => ({ pas: LJ, konec: m(konec), odseki: [{ zacetek: m(prihod) }, { zacetek: m(zadnji) }] });
+    const odhod = (p) => razresiOdhod('2:30', p, p.konec + 5);
+    assert.deepEqual(odhod(noc('2027-03-26T22:00+01:00', '2027-03-27T04:00+01:00', '2027-03-27T06:00+01:00')), { minuta: m('2027-03-27T02:30+01:00') }, 'noč pred premikom');
+    assert.deepEqual(odhod(noc('2027-03-27T22:00+01:00', '2027-03-28T04:00+02:00', '2027-03-28T06:00+02:00')), { napaka: 'ni-ure', polje: 'do' });
+    assert.deepEqual(odhod(noc('2026-10-24T22:00+02:00', '2026-10-25T04:00+01:00', '2026-10-25T06:00+01:00')),
+      { izbira: ['2026-10-25T02:30+02:00', '2026-10-25T02:30+01:00'].map(m), polje: 'do' });
   });
   test('začetek zadnjega zapisa je mogoč odhod: ta zapis odpade', () => {
     assert.deepEqual(razresiOdhod('14:50', prisotnost('7:00', '14:50', '15:05'), u('15:10')), { minuta: u('14:50') });

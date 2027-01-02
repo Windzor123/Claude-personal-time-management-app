@@ -1,7 +1,9 @@
 // Besedila, ki jih uporablja več zaslonov: imena, obdobja, števne oblike, posledice popravkov in razlage napak.
 
-import { danOd, izpisTrajanja, izpisUre, lokalno } from './cas.js';
+import { danOd, izpisDneva, izpisTrajanja, izpisUre, lokalno } from './cas.js';
 import { VPRASAJ_PO_DOTIKU, VPRASAJ_PO_PRIHODU, primerjaj, tekoci, vprasanje, zahtevajOdsek } from './prisotnost.js';
+
+export const zVeliko = (besedilo) => besedilo[0].toUpperCase() + besedilo.slice(1);
 
 /** oblike: [1 zapis, 2 zapisa, 3 zapisi, 5 zapisov] */
 function stevno(n, [ednina, dvojina, mnozina, rodilnik]) {
@@ -16,6 +18,18 @@ export const dnevov = (n) => stevno(n, ['dan', 'dneva', 'dni', 'dni']);
 export const casi = (od, do_, pas) => (do_ === null ? `od ${izpisUre(od, pas)}` : `${izpisUre(od, pas)}–${izpisUre(do_, pas)}`);
 
 const kratekDatum = (minuta, pas) => { const { mesec, dan } = lokalno(minuta, pas); return `${dan}.\u00A0${mesec}.`; };
+
+/** Vprašanje, kadar vpisana ura ni enolična: lahko je na različnih dnevih ali pa je bila v noči premika dvakrat. */
+export function katera(moznosti, pas) {
+  const dnevi = moznosti.map((m) => danOd(m, pas));
+  if (new Set(dnevi).size === 1) return { vprasanje: 'To noč je bila ta ura dvakrat. Katera velja?', napisi: ['Pred premikom ure', 'Po premiku ure'] };
+  const napis = (m, i) => {
+    const [danVTednu] = izpisDneva(dnevi[i]).split(',');
+    const pripis = dnevi[i] === dnevi[i + 1] ? ', pred premikom ure' : dnevi[i] === dnevi[i - 1] ? ', po premiku ure' : '';
+    return `${zVeliko(danVTednu)}, ${kratekDatum(m, pas)}${pripis}`;
+  };
+  return { vprasanje: 'Kateri dan?', napisi: moznosti.map(napis) };
+}
 
 /**
  * '15:00–7:00 (30. 12.)' ali 'od 7:00': datum začetka doda samo, kadar ni današnji. Zapis, dolg vsaj 24 ur, je
@@ -82,15 +96,15 @@ export function posledice(stanje, potem, zdaj, pas, brezId) {
   const drugi = (zapisi) => zapisi.filter((z) => z.odsek.id !== brezId);
   const tecePrej = tekoci(stanje.prisotnosti)?.id;
   const tecePotem = tekoci(potem)?.id;
-  const obdobje = (id, tece, od, do_) => casi(od, id === tece ? null : do_, pas);
+  const obdobje = (od, do_) => (do_ !== null && do_ - od >= 1440 ? kdaj(od, do_, zdaj, pas) : casi(od, do_, pas)); // 16:00–16:05 čez tri dni ni pet minut
   const deli = (z) => [z, ...novi.filter((n) => n.od > z.do && n.do === z.prejDo)] // zapis, ki ga dodani razdeli, ostane na obeh straneh
-    .map((d) => obdobje(d.odsek.id, tecePotem, d.od, d.do)).join(' in ');
+    .map((d) => obdobje(d.od, d.odsek.id === tecePotem ? null : d.do)).join(' in ');
   const prazniPrej = prazniDeli(stanje.prisotnosti, potem);
   const izpraznjeni = prazniDeli(potem, stanje.prisotnosti).filter((n) => !prazniPrej.some((p) => p.od <= n.od && n.do <= p.do));
   return [
-    ...drugi(izbrisani).map((z) => ({ izbris: true, besedilo: `Izbriše: ${imeOdseka(stanje, z.odsek)}, ${casi(z.od, z.do, pas)}.` })),
-    ...drugi(spremenjeni).map((z) => ({ besedilo: `${imeOdseka(stanje, z.odsek)}: ${deli(z)}, prej ${obdobje(z.odsek.id, tecePrej, z.prejOd, z.prejDo)}.` })),
-    ...izpraznjeni.map((n) => ({ besedilo: `Nezabeleženo: ${casi(n.od, n.do, pas)}.` })),
+    ...drugi(izbrisani).map((z) => ({ izbris: true, besedilo: `Izbriše: ${imeOdseka(stanje, z.odsek)}, ${obdobje(z.od, z.do)}.` })),
+    ...drugi(spremenjeni).map((z) => ({ besedilo: `${imeOdseka(stanje, z.odsek)}: ${deli(z)}, prej ${obdobje(z.prejOd, z.odsek.id === tecePrej ? null : z.prejDo)}.` })),
+    ...izpraznjeni.map((n) => ({ besedilo: `Nezabeleženo: ${obdobje(n.od, n.do)}.` })),
   ];
 }
 

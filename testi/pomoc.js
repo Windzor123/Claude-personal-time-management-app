@@ -1,4 +1,4 @@
-// Pomožne funkcije za teste. Čas pišemo kot '9:05' na osnovni dan ali '+1 0:30' na naslednji dan.
+// Pomožne funkcije za teste. Čas pišemo kot '9:05' na osnovni dan, '+1 0:30' na naslednji in '-1 22:00' na prejšnji dan.
 import assert from 'node:assert/strict';
 
 export const LJ = 'Europe/Ljubljana';
@@ -7,7 +7,7 @@ export const DAN = '2026-12-31'; // četrtek, zimski čas (UTC+1)
 export const m = (iso) => Math.floor(Date.parse(iso) / 60000);
 
 export function u(zapis) {
-  const [, premik = '0', ura, minuta] = /^(?:\+(\d) )?(\d{1,2}):(\d{2})$/.exec(zapis);
+  const [, premik = '0', ura, minuta] = /^(?:([+-]\d) )?(\d{1,2}):(\d{2})$/.exec(zapis);
   return m(`${DAN}T00:00+01:00`) + Number(premik) * 1440 + Number(ura) * 60 + Number(minuta);
 }
 

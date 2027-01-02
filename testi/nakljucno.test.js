@@ -249,25 +249,20 @@ class Model {
     if (cilj?.tece && this.razlogiZaVprasanje(zdaj).length > 0) trak.spremeni(cilj.zapis, { nepotrjeno: true });
   }
 
-  /**
-   * Nov konec je odgovor na vprašanje o zapisu v dani minuti, če ta zdaj traja manj kot `najvec` minut. Del, ki teče
-   * naprej, oznake nima nikoli.
-   */
-  odgovori(trak, minuta, najvec) {
-    const zapis = trak.beri(minuta);
-    const tece = zapis === trak.beri(this.do - 1);
-    if (zapis?.nepotrjeno && (tece || trak.celice.filter((celica) => celica === zapis).length < najvec)) {
-      trak.spremeni(zapis, { nepotrjeno: false });
-    }
+  /** Konec, ki ga je določil uporabnik, je odgovor na vprašanje o zapisu pred njim, če ta zdaj traja manj kot 12 ur. */
+  odgovori(trak, konec) {
+    const zapis = trak.beri(konec - 1);
+    if (zapis?.nepotrjeno && trak.celice.filter((celica) => celica === zapis).length < 720) trak.spremeni(zapis, { nepotrjeno: false });
   }
 
-  /** Ob poznejšem prihodu vprašanje ostane samo pri zapisih, ki trajajo vsaj 4 ure ali se končajo vsaj 12 ur po njem. */
-  pozabiPrejsnjiPrihod(trak) {
+  /** Vprašanje ostane samo pri zapisih, ki trajajo vsaj 4 ure ali se končajo vsaj 12 ur po prihodu. Kar teče, ga nima. */
+  pobrisiOdvecna(trak) {
     const prihod = trak.celice.findIndex((celica) => celica !== ODSOTEN);
     for (const zapis of new Set(trak.celice)) {
+      const tece = zapis === trak.celice.at(-1);
       const minut = trak.celice.filter((celica) => celica === zapis).length;
       const poPrihodu = trak.celice.lastIndexOf(zapis) + 1 - prihod;
-      if (zapis?.nepotrjeno && minut < 240 && poPrihodu < 720) trak.spremeni(zapis, { nepotrjeno: false });
+      if (zapis?.nepotrjeno && (tece || (minut < 240 && poPrihodu < 720))) trak.spremeni(zapis, { nepotrjeno: false });
     }
   }
 
@@ -351,9 +346,7 @@ class Model {
     trak.pobarvaj(Math.max(novDo, cilj.od), cilj.do, zaSoseda(p.trak.beri(cilj.do), cilj.do - novDo));
     // Minute novega časa dobi zapis. Odsek, ki mu tako ne ostane nobena minuta, izgine.
     trak.pobarvaj(novOd, novDo, popravljen);
-    // Premaknjen začetek odgovori tudi za zapis pred njim, če ta ni več sumljiv.
-    if (novOd !== cilj.od && cilj.od < p.prihod + 720) this.odgovori(trak, novOd - 1, 240);
-    if (cilj.od === p.prihod && novOd > cilj.od) this.pozabiPrejsnjiPrihod(trak);
+    this.pobrisiOdvecna(trak);
     // Sprememba tekočega zapisa je dotik, dokler zanj ne čaka vprašanje.
     const jeDotik = tece && this.razlogiZaVprasanje(zdaj).length === 0;
     this.zamenjaj([p], { trak, potrjeno: jeDotik ? [zdaj] : p.potrjeno });
@@ -370,7 +363,7 @@ class Model {
     const trak = p.trak.kopija();
     trak.pobarvaj(p.odhod, minuta, p.trak.beri(p.odhod - 1)); // kasnejši odhod podaljša zadnji odsek
     trak.pobarvaj(minuta, p.odhod, ODSOTEN); // zgodnejši odhod odreže, kar je za njim
-    this.odgovori(trak, minuta - 1, 720);
+    this.odgovori(trak, minuta);
     this.zamenjaj([p], { trak, potrjeno: [] });
   }
 
@@ -380,8 +373,7 @@ class Model {
     const trak = cilj.p.trak.kopija();
     this.prenesiVprasanje(trak, cilj, zdaj);
     this.razpolovi(trak, minuta);
-    this.odgovori(trak, minuta - 1, 720);
-    this.odgovori(trak, minuta, 720);
+    this.pobrisiOdvecna(trak);
     this.zamenjaj([cilj.p], { trak, potrjeno: cilj.p.potrjeno });
   }
 
@@ -399,14 +391,11 @@ class Model {
       for (const odsek of odsekiOd(p)) trak.pobarvaj(odsek.od, odsek.do, odsek.zapis);
     }
     if (this.tekoci()?.od < do_) this.prenesiVprasanje(trak, this.tekoci(), zdaj);
-    const skrajsaSpredaj = trak.beri(od - 1) === trak.beri(od);
-    const skrajsaZadaj = trak.beri(do_) === trak.beri(do_ - 1);
     // Kadar je isti zapis na obeh straneh novega, razpade na dva.
     const okoli = trak.beri(do_);
     if (okoli !== ODSOTEN && okoli !== PRAZNO && okoli === trak.beri(od - 1)) this.razpolovi(trak, do_);
     trak.pobarvaj(od, do_, this.novZapis(novo));
-    if (skrajsaSpredaj) this.odgovori(trak, od - 1, 720);
-    if (skrajsaZadaj) this.odgovori(trak, do_, 720);
+    this.pobrisiOdvecna(trak);
     this.zamenjaj(zadete, { trak, potrjeno: zadete.find((p) => p.odhod === null)?.potrjeno ?? [] });
   }
 
@@ -429,7 +418,7 @@ class Model {
     prvi.pobarvaj(cilj.od, this.do, ODSOTEN);
     const drugi = cilj.p.trak.kopija();
     drugi.pobarvaj(this.od, cilj.do, ODSOTEN);
-    this.pozabiPrejsnjiPrihod(drugi);
+    this.pobrisiOdvecna(drugi);
     this.zamenjaj([cilj.p], { trak: prvi, potrjeno: [] }, { trak: drugi, potrjeno: cilj.p.potrjeno });
   }
 
@@ -447,12 +436,12 @@ class Model {
     const prvi = cilj.p.trak.kopija();
     this.prenesiVprasanje(prvi, cilj, zdaj);
     prvi.pobarvaj(minuta, this.do, ODSOTEN);
-    this.odgovori(prvi, minuta - 1, 720);
+    this.odgovori(prvi, minuta);
     // Druga prisotnost: kar zapisu sledi, brez nezabeleženega časa na začetku. Za tekočim zapisom ni ničesar.
     const drugi = cilj.p.trak.kopija();
     drugi.pobarvaj(this.od, cilj.do, ODSOTEN);
     for (let i = cilj.do; drugi.beri(i) === PRAZNO; i += 1) drugi.pobarvaj(i, i + 1, ODSOTEN);
-    this.pozabiPrejsnjiPrihod(drugi);
+    this.pobrisiOdvecna(drugi);
     this.zamenjaj([cilj.p], { trak: prvi, potrjeno: [] }, { trak: drugi, potrjeno: cilj.p.potrjeno });
   }
 
@@ -469,7 +458,7 @@ class Model {
     const vmes = novo === null ? PRAZNO : { ...this.novZapis(novo), nepotrjeno: predolgo && !cilj.tece };
     this.prenesiVprasanje(trak, cilj, zdaj);
     trak.pobarvaj(minuta, cilj.do, vmes);
-    this.odgovori(trak, minuta - 1, 720);
+    this.odgovori(trak, minuta);
     this.zamenjaj([cilj.p], { trak, potrjeno: cilj.tece && !predolgo ? [zdaj] : cilj.p.potrjeno });
   }
 }
@@ -629,7 +618,10 @@ function primerjajPovzetke(model, prisotnosti, ura, dnevi) {
   enako(vsiDnevi, odPrihodaDoOdhoda, 'Vsota vseh dni glede na čas od prihodov do odhodov');
 }
 
-/** Najprej vprašanje za tekoči zapis, če predolgo teče brez dotika, sicer za zadnjega, ki je ostal nepotrjen. */
+/**
+ * Najprej vprašanje za tekoči zapis, če predolgo teče brez dotika, sicer za zadnjega, ki je ostal nepotrjen.
+ * Nepotrjen zapis mora imeti razlog, ki ga zaslon lahko pove: traja vsaj 4 ure ali se konča vsaj 12 ur po prihodu.
+ */
 function primerjajVprasanje(model, prisotnosti, ura, idi) {
   const razlogi = model.razlogiZaVprasanje(ura);
   const odseki = model.prisotnosti.flatMap(odsekiOd);
@@ -638,6 +630,7 @@ function primerjajVprasanje(model, prisotnosti, ura, idi) {
     if (id) enako(koda.caka(prisotnosti, id, ura), tece ? razlogi.length > 0 : zapis.nepotrjeno, `caka(${id})`);
   }
   const nepotrjeni = odseki.filter(({ zapis }) => zapis.nepotrjeno);
+  enako(nepotrjeni.filter(({ p, od, do: do_ }) => do_ - od < 240 && do_ - p.prihod < 720).map(({ zapis }) => zapis), [], 'Vprašanje brez razloga');
   const cilj = razlogi.length > 0 ? model.tekoci() : nepotrjeni.at(-1) ?? null;
   const dobljeno = koda.vprasanje(prisotnosti, ura);
   const pricakovano = cilj && {
@@ -1032,12 +1025,17 @@ test('Model daje vrednosti, izračunane na roko', () => {
   assert.deepEqual(poKoncuDela(delo('planiranje')), nadaljevano);
   assert.deepEqual(poKoncuDela(delo('sestanek'), delo('planiranje')), nadaljevano);
 
-  // Prihod 7.00, ob 20.00 delitev tekočega zapisa: prvi del čaka na odgovor, če traja vsaj 12 ur.
-  for (const [minuta, prvi] of [['19:00', '07:00 planiranje (nepotrjeno)'], ['18:59', '07:00 planiranje']]) {
+  // Prihod 7.00, ob 20.00 delitev tekočega zapisa: prvi del čaka na odgovor, če traja vsaj 4 ure. »Začel sem drugo
+  // delo ob« pa je že sam odgovor in velja, če prvi del traja manj kot 12 ur.
+  for (const [minuta, kaj, prvi] of [
+    ['11:00', null, '07:00 planiranje (nepotrjeno)'], ['10:59', null, '07:00 planiranje'],
+    ['19:00', 'sestanek', '07:00 planiranje (nepotrjeno)'], ['18:59', 'sestanek', '07:00 planiranje'],
+  ]) {
     const model = new Model(m('2026-06-14T00:00+02:00'), m('2026-06-17T00:00+02:00'));
     model.preklopi(delo('planiranje'), ob('07:00'));
-    model.razdeli(model.tekoci(), ob(minuta), ob('20:00'));
-    assert.deepEqual(slika(model), [prvi, `${minuta} planiranje`, 'teče']);
+    if (kaj) model.vmesOb(model.tekoci(), ob(minuta), delo(kaj), ob('20:00'));
+    else model.razdeli(model.tekoci(), ob(minuta), ob('20:00'));
+    assert.deepEqual(slika(model), [prvi, `${minuta} ${kaj ?? 'planiranje'}`, 'teče']);
   }
 
   // Prihod 7.00, zadnji dotik 14.20: vprašanje čaka od 18.20 (4 ure), od 19.00 tudi zaradi 12 ur od prihoda.
