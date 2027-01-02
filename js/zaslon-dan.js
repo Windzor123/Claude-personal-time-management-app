@@ -1,18 +1,20 @@
 // Zaslon »Dan«: časovnica, vsote, ure po dejavnostih in seznam zapisov, ki jih je mogoče popraviti.
 
 import { danOd, izpisDneva, izpisTrajanja, izpisUre, izpisUrMinut, lokalno, premakniDan } from './cas.js';
-import { casi, imeDejavnosti, imeOdseka, podrobnosti, zapisov } from './besedila.js';
+import { casi, imeDejavnosti, imeOdseka, opisSpremembe, podrobnosti, zapisov } from './besedila.js';
 import { gumb, h, narisi, vprasaj } from './gradniki.js';
-import { dodajZapis, urediZapis } from './okno-zapis.js';
+import { dodajZapis, odpriZapis } from './okno-zapis.js';
 import { povzetekDneva, privzetiDan } from './povzetek.js';
-import { izbrisiPrisotnost } from './prisotnost.js';
+import { caka, izbrisiPrisotnost } from './prisotnost.js';
+import { lahkoRazveljavi } from './stanje.js';
 
 const VRSTE = [['', 'načrtovano'], ['izredno', 'izredno'], ['odmor', 'odmor'], ['prazno', 'nezabeleženo']];
 const vrstaZnaka = (o) => (o.vrsta === 'delo' ? (o.izredno ? 'izredno' : '') : o.vrsta);
 const delez = (del, celota) => `${celota ? Math.round((100 * del) / celota) : 0}\u00A0%`;
 
 export function zaslonDan(app) {
-  let izbran = null; // null: dan odprtega prihoda, sicer današnji
+  let izbran = null; // null: privzeti dan, ki se ob polnoči zamenja sam
+  let obVstopu; // različica stanja, ko se je zavihek odprl; »Razveljavi« ponudimo samo za poznejše spremembe
 
   const trenutni = () => izbran ?? privzetiDan(app.stanje.prisotnosti, app.zdaj(), app.pas());
   const danes = () => danOd(app.zdaj(), app.pas());
@@ -29,13 +31,11 @@ export function zaslonDan(app) {
     koledar.max = danes();
     koledar.showPicker();
   });
-  const naprej = gumb('', h('span', { class: 'puscica naprej' }), () => pokaziDan(premakniDan(trenutni(), 1)), { 'aria-label': 'Naslednji dan' });
+  const puscica = (ime, razred, n) => gumb('', h('span', { class: `puscica ${razred}` }), () => pokaziDan(premakniDan(trenutni(), n)), { 'aria-label': ime, 'data-ponavljaj': true });
+  const naprej = puscica('Naslednji dan', 'naprej', 1);
   const vsebina = h('div');
-  document.getElementById('dan').append(
-    h('div', { class: 'izbira-dne' },
-      gumb('', h('span', { class: 'puscica' }), () => pokaziDan(premakniDan(trenutni(), -1)), { 'aria-label': 'Prejšnji dan' }), datum, naprej, koledar),
-    vsebina,
-  );
+  const naDnu = h('div', { class: 'na-dnu', role: 'status' });
+  document.getElementById('dan').append(h('div', { class: 'izbira-dne' }, puscica('Prejšnji dan', '', -1), datum, naprej, koledar), vsebina, naDnu);
 
   // ---------------------------------------------------------------- deli pregleda
 
@@ -48,7 +48,7 @@ export function zaslonDan(app) {
     const korak = 60 * ([1, 2, 3, 4, 6].find((ur) => dolzina / 60 / ur <= 7) ?? 12);
 
     const odseki = prisotnosti.flatMap((p) => p.odseki).filter((o) => o.minut > 0).map((o) => {
-      const e = h('span', { class: `odsek ${vrstaZnaka(o)}` });
+      const e = h('span', { class: `odsek ${vrstaZnaka(o)} ${o.minut < dolzina / 100 ? 'kratek' : ''}` });
       e.style.left = mesto(o.od);
       e.style.width = mesto(od + o.minut);
       return e;
@@ -61,7 +61,7 @@ export function zaslonDan(app) {
       e.style.left = mesto(m);
       ure.push(e);
     }
-    return h('figure', { class: 'trak', role: 'img', 'aria-label': `Časovnica od ${casi(od, do_, pas)}; podrobnosti so v seznamu zapisov.` },
+    return h('figure', { class: 'trak', role: 'img', 'aria-label': `Časovnica od ${izpisUre(od, pas)} do ${izpisUre(do_, pas)}; podrobnosti so v seznamu zapisov.` },
       h('div', { class: 'tir' }, odseki), h('div', { class: 'ure' }, ure));
   }
 
@@ -99,28 +99,27 @@ export function zaslonDan(app) {
       ])))];
   }
 
-  function zapis(stanje, p, o) {
-    const naslov = o.tece ? `od ${izpisUre(o.od, p.pas)}` : casi(o.od, o.do, p.pas);
+  function zapis(stanje, zdaj, p, o) {
     const opis = podrobnosti(stanje, o);
     return h('li', {}, gumb('zapis', [
       h('i', { class: `znak ${vrstaZnaka(o)}` }),
-      h('span', {}, naslov),
-      h('span', { class: 'kaj' }, imeOdseka(stanje, o), opis && h('small', {}, opis), o.nepotrjeno && h('small', {}, 'čaka na potrditev')),
+      h('span', {}, casi(o.od, o.tece ? null : o.do, p.pas)),
+      h('span', { class: 'kaj' }, imeOdseka(stanje, o), opis && h('small', {}, opis), caka(stanje.prisotnosti, o.id, zdaj) && h('small', {}, 'čaka na potrditev')),
       h('span', {}, izpisTrajanja(o.minut)),
-    ], () => (o.vrsta === 'prazno' ? dodajZapis(app, trenutni(), { od: o.od, do: o.do }) : urediZapis(app, o.id))));
+    ], () => (o.vrsta === 'prazno' ? dodajZapis(app, trenutni(), { od: o.od, do: o.do }) : odpriZapis(app, o.id))));
   }
 
-  function seznam(stanje, d) {
+  function seznam(stanje, zdaj, d) {
     return [h('h2', {}, 'Zapisi'), d.prisotnosti.map((p) => {
       let dan = d.dan;
       const vrstice = p.odseki.flatMap((o) => {
         const njegov = danOd(o.od, p.pas);
         const noviDan = njegov !== dan;
         dan = njegov;
-        return [noviDan && h('li', { class: 'datum-vmes' }, `Po polnoči, ${izpisDneva(njegov)}`), zapis(stanje, p, o)];
+        return [noviDan && h('li', { class: 'datum-vmes' }, `Po polnoči, ${izpisDneva(njegov)}`), zapis(stanje, zdaj, p, o)];
       });
       return [
-        h('p', { class: 'tiho' }, `Prihod ${izpisUre(p.prihod, p.pas)}, ${p.tece ? 'še traja' : `odhod ${izpisUre(p.odhod, p.pas)}`}`),
+        h('p', { class: 'tiho' }, `Prihod ${izpisUre(p.prihod, p.pas)}, ${p.tece ? 'odhoda še ni' : `odhod ${izpisUre(p.odhod, p.pas)}`}`),
         h('ol', { class: 'zapisi' }, vrstice),
         h('div', { class: 'pod-zapisi' }, gumb('besedni', 'Izbriši cel prihod–odhod', () => izbrisiCelo(p))),
       ];
@@ -128,11 +127,11 @@ export function zaslonDan(app) {
   }
 
   async function izbrisiCelo(p) {
-    const obdobje = p.tece ? `od ${izpisUre(p.prihod, p.pas)}` : casi(p.prihod, p.odhod, p.pas);
+    const obdobje = casi(p.prihod, p.odhod, p.pas);
     const zapisi = p.odseki.filter((o) => o.vrsta !== 'prazno');
-    if (!await vprasaj({ naslov: 'Izbrišem cel prihod–odhod?', besedilo: `${obdobje}, ${zapisov(zapisi.length)}. Ta čas ne bo več štel v prisotnost.`, da: 'Izbriši' })) return;
-    const zdaj = app.zdaj();
-    await app.spremeni((s) => ({ prisotnosti: izbrisiPrisotnost(s.prisotnosti, p.id) }), { zdaj, opis: `Izbrisan prihod–odhod ${obdobje}`, dovoljeniIzbrisi: zapisi.map((o) => o.id) });
+    const besedilo = `${obdobje}, ${zapisov(zapisi.length)}. Ta čas ne bo več štel v prisotnost${p.tece ? ', beleženje pa se bo ustavilo' : ''}.`;
+    if (!await vprasaj({ naslov: 'Izbrišem cel prihod–odhod?', besedilo: besedilo[0].toUpperCase() + besedilo.slice(1), da: 'Izbriši' })) return;
+    await app.spremeni((s) => ({ prisotnosti: izbrisiPrisotnost(s.prisotnosti, p.id) }), `Izbrisan prihod–odhod ${obdobje}`, zapisi.map((o) => o.id));
   }
 
   // ---------------------------------------------------------------- izris
@@ -145,9 +144,11 @@ export function zaslonDan(app) {
     narisi(vsebina, { d: povzetekDneva(stanje.prisotnosti, dan, zdaj), dejavnosti, predmeti }, ({ d }) => [
       d.prisotnosti.length === 0
         ? h('p', { class: 'uvod' }, 'Ta dan ni zapisov.')
-        : [trak(d.prisotnosti), legenda(d.prisotnosti), vsote(d), d.poDejavnosti.length > 0 && poDejavnostih(stanje, d), seznam(stanje, d)],
+        : [trak(d.prisotnosti), legenda(d.prisotnosti), vsote(d), d.poDejavnosti.length > 0 && poDejavnostih(stanje, d), seznam(stanje, zdaj, d)],
       gumb('tipka nizka sredinska polna', 'Dodaj zapis', () => dodajZapis(app, trenutni())),
     ]);
+    narisi(naDnu, stanje.razlicica !== obVstopu && lahkoRazveljavi(stanje, zdaj) && stanje.razveljavi, (r) => r && h('div', { class: 'sprememba' },
+      h('p', {}, opisSpremembe(r)), gumb('besedni', r.ponovi ? 'Ponovi' : 'Razveljavi', () => app.razveljavi())));
   }
-  return { osvezi, naPrivzetiDan: () => { izbran = null; } };
+  return { osvezi, odpri: () => { izbran = null; obVstopu = app.stanje.razlicica; } };
 }

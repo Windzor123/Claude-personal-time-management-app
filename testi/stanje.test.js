@@ -57,6 +57,12 @@ describe('uveljavi: vsaka sprememba gre skozi iste varovalke', () => {
     assert.throws(() => uveljavi(s, brez, { zdaj: u('9:00'), opis: '' }), napaka('POTRDI_IZBRIS'));
   });
 
+  test('opis je lahko izračunan iz novega stanja, da pove, kaj se je res zgodilo', () => {
+    const s = dotiki(['7:00', 'plan'], ['9:00', 'sest']);
+    const nazaj = uveljavi(s, (st) => ({ prisotnosti: preklopi(st.prisotnosti, delo('plan'), u('9:00'), LJ) }), { zdaj: u('9:00'), opis: (novo) => `od ${novo.prisotnosti[0].odseki.at(-1).zacetek}` });
+    assert.equal(nazaj.razveljavi.opis, `od ${u('7:00')}`);
+  });
+
   test('neveljavnega stanja ne spusti v shrambo', () => {
     const s = dotiki(['7:00', 'admin']);
     const pokvari = (st) => ({ prisotnosti: [{ ...st.prisotnosti[0], konec: u('6:00') }] });
@@ -129,6 +135,11 @@ describe('uvoz in starost varnostne kopije', () => {
     assert.equal(opozoriloKopije(po, u('12:00')), null);
     const nazaj = razveljavi(po, u('12:10'));
     assert.deepEqual([nazaj.prisotnosti, nazaj.dejavnosti, nazaj.predmeti, nazaj.kopija], [moje.prisotnosti, moje.dejavnosti, moje.predmeti, null]);
+  });
+  test('uvoz pokvarjenih zapisov ustavi, preden karkoli zamenja', () => {
+    const s = dotiki(['7:00', 'admin'], ['8:00', 'konec']);
+    const kopija = { prisotnosti: [{ ...s.prisotnosti[0], konec: u('6:00') }], dejavnosti: s.dejavnosti, predmeti: [], izdelana: null };
+    assert.throws(() => uvozi(s, kopija, u('12:00')), napaka('NEVELJAVNO'));
   });
   test('brez zapisov ne opozarja; brez kopije začne opozarjati po 7 dneh od prvega zapisa', () => {
     assert.equal(opozoriloKopije(novoStanje(), u('7:00')), null);

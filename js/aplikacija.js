@@ -1,11 +1,12 @@
 // Zagon aplikacije in skupna opravila zaslonov: shranjevanje z vprašanji, zavihki, osveževanje, nova različica.
 
 import { minutaZdaj, pasNaprave } from './cas.js';
-import { casi, imeOdseka, opisNapake } from './besedila.js';
-import { h, sporoci, vprasaj } from './gradniki.js';
-import { najdi } from './prisotnost.js';
-import { odpriShrambo } from './shramba.js';
+import { opisNapake, opisZapisa } from './besedila.js';
+import { gumb, h, prezriDvojneDotike, sporoci, vprasaj } from './gradniki.js';
+import { izdelajKopijo } from './kopija.js';
+import { odpriShrambo, resiPodatke } from './shramba.js';
 import { opozoriloKopije, razveljavi, uveljavi } from './stanje.js';
+import { prenesi } from './telefon.js';
 import { zaslonDan } from './zaslon-dan.js';
 import { zaslonKopija } from './zaslon-kopija.js';
 import { zaslonZdaj } from './zaslon-zdaj.js';
@@ -22,7 +23,7 @@ async function zazeni() {
     pas: pasNaprave,
     novaRazlicica: null,
 
-    /** Shrani spremembo; ob napaki jo pojasni in vrne false. */
+    /** Shrani novo stanje `f(stanje)`; ob napaki jo pojasni in vrne false. */
     async izvedi(f) {
       try {
         await shramba.izvedi(f);
@@ -34,15 +35,18 @@ async function zazeni() {
       }
     },
 
-    /** Sprememba zapisov. Če bi izbrisala še kak drug zapis, ga imenuje in počaka na potrditev. */
-    async spremeni(f, { zdaj, opis, dovoljeniIzbrisi = [] }) {
+    /**
+     * Sprememba zapisov: `f(stanje, zdaj)` vrne spremenjene dele, `opis` pove, kaj se je zgodilo (glej `uveljavi`).
+     * Če bi izbrisala še kak drug zapis, ga imenuje in počaka na potrditev.
+     */
+    async spremeni(f, opis, dovoljeniIzbrisi = []) {
+      const zdaj = app.zdaj();
       try {
-        return await app.izvedi((s) => uveljavi(s, f, { zdaj, opis, dovoljeniIzbrisi }));
-      } catch (e) {
-        const { izbrisani } = e.podatki;
-        const opisi = izbrisani.map((z) => `${imeOdseka(app.stanje, z.odsek)}, ${casi(z.od, z.do, najdi(app.stanje.prisotnosti, z.odsek.id)?.prisotnost.pas ?? pasNaprave())}`);
-        const da = await vprasaj({ naslov: izbrisani.length === 1 ? 'Popravek izbriše drug zapis' : 'Popravek izbriše druge zapise', besedilo: opisi, da: 'Izbriši in popravi' });
-        return da && app.spremeni(f, { zdaj, opis, dovoljeniIzbrisi: [...dovoljeniIzbrisi, ...izbrisani.map((z) => z.odsek.id)] });
+        return await app.izvedi((s) => uveljavi(s, (x) => f(x, zdaj), { zdaj, opis, dovoljeniIzbrisi }));
+      } catch ({ podatki: { izbrisani, stanje } }) {
+        const idji = izbrisani.map((z) => z.odsek.id);
+        const da = await vprasaj({ naslov: 'S tem izbrišeš tudi:', besedilo: idji.map((id) => opisZapisa(stanje, id, zdaj)), da: 'Izbriši in shrani' });
+        return da && app.spremeni(f, opis, [...dovoljeniIzbrisi, ...idji]);
       }
     },
 
@@ -56,7 +60,6 @@ async function zazeni() {
       const prejsnji = trenutniZavihek();
       if (zavihek === prejsnji) { document.querySelector('main').scrollTo({ top: 0 }); return; }
       if (zavihek === 'zdaj') { history.back(); return; }
-      if (zavihek === 'dan') zasloni.dan.naPrivzetiDan();
       history[prejsnji === 'zdaj' ? 'pushState' : 'replaceState']({ zavihek }, '');
       preklopiZavihek();
     },
@@ -74,6 +77,7 @@ async function zazeni() {
       if (gumb.dataset.zavihek === zavihek) gumb.setAttribute('aria-current', 'page'); else gumb.removeAttribute('aria-current');
     }
     document.querySelector('main').scrollTo({ top: 0 });
+    if (zavihek === 'dan') zasloni.dan.odpri();
     if (zavihek === 'kopija') zasloni.kopija.poizvedi();
     osvezi();
   }
@@ -93,6 +97,7 @@ async function zazeni() {
   for (const gumb of document.querySelectorAll('.zavihki button')) gumb.addEventListener('click', () => app.pokazi(gumb.dataset.zavihek));
   addEventListener('popstate', preklopiZavihek);
   preklopiZavihek();
+  prezriDvojneDotike();
 
   // Trajanje se vedno računa iz shranjenega začetka; osvežujemo samo prikaz, in to ne med dotikom.
   let dotik = false;
@@ -137,8 +142,10 @@ async function spremljajRazlicico(app) {
 addEventListener('unhandledrejection', ({ reason }) => { sporoci('Napaka v aplikaciji', opisNapake(reason, pasNaprave())); });
 
 zazeni().catch((e) => {
-  document.querySelector('main').replaceChildren(h('div', { class: 'zaslon' },
+  document.querySelector('.zavihki').hidden = true;
+  document.querySelector('main').replaceChildren(h('div', { class: 'zaslon', id: 'napaka' },
     h('h1', {}, 'Aplikacije ni mogoče zagnati'),
-    h('p', {}, opisNapake(e, pasNaprave())),
-    h('p', {}, 'Zapri aplikacijo in jo znova odpri. Če ne pomaga, znova zaženi telefon. Aplikacije ne odstranjuj in podatkov brskalnika ne briši, ker bi izgubil zapise.')));
+    h('p', {}, e.koda === 'SHRAMBA' ? `Shranjenih podatkov ni mogoče prebrati (${e.podatki.vzrok}).` : opisNapake(e, pasNaprave())),
+    h('p', {}, 'Zapri aplikacijo in jo znova odpri. Če ne pomaga, znova zaženi telefon. Aplikacije ne odstranjuj in podatkov brskalnika ne briši, ker bi izgubil zapise.'),
+    gumb('tipka glavna polna', 'Shrani podatke v datoteko', async () => prenesi('delovni-cas-reseni-podatki.txt', izdelajKopijo(await resiPodatke(), Date.now())))));
 });

@@ -1,10 +1,12 @@
 // Razlaga vtipkanih ur. Uporabnik vpiše samo uro; datum določi aplikacija iz okoliščin in ga pokaže.
-// Pravilo: najprej isti datum; drug datum samo, če je tako nastali zapis verjeten (izmena čez polnoč).
+// Pravilo: najprej razlaga ob starem zapisu ali prisotnosti, nato isti datum; drug datum samo, če je tako
+// nastali zapis verjeten (izmena čez polnoč).
 
 import { danOd, kandidatiZaUro, minuteZaUro, preberiUro, premakniDan } from './cas.js';
 
 const NAJDALJSA_IZMENA = 960; // 16 ur; daljši zapis čez polnoč je skoraj zagotovo tipkarska napaka
 const ODSTOPANJE = 720; // zapis, ki je bil že prej predolg, se sme podaljšati še za toliko
+const OKOLICA = 180; // 3 ure: ura tako blizu staremu zapisu sodi k njemu, čeprav je na drugi strani polnoči
 
 /** '1505' → '15:05'; česar ni mogoče prebrati, pusti pri miru. */
 export function oblikujUro(besedilo) {
@@ -21,13 +23,12 @@ export function oblikujMedTipkanjem(besedilo) {
 /**
  * Obdobje zapisa iz vtipkanih ur. Vrne { od, do } | { izbira: [prva, druga], polje } | { napaka, polje }.
  *
- * vnos           { od, do }: besedilo ali že znana minuta; `do` je null pri tekočem zapisu
- * blizu          pri urejanju: stari začetek
- * dan, znotraj   pri dodajanju: izbrani dan in njegove prisotnosti [[od, do]]
- * staroTrajanje  pri urejanju: trajanje pred popravkom
+ * vnos          { od, do }: besedilo ali že znana minuta; `do` je null pri tekočem zapisu
+ * stari         pri urejanju: [od, do] pred popravkom, pri tekočem do zdaj
+ * dan, znotraj  pri dodajanju: izbrani dan in njegove prisotnosti [[od, do]]
  */
-export function razresiObdobje(vnos, { blizu, dan: izbraniDan, znotraj = [], staroTrajanje = 0, zdaj }, pas) {
-  const dan = izbraniDan ?? danOd(blizu, pas);
+export function razresiObdobje(vnos, { stari, dan: izbraniDan, znotraj = [], zdaj }, pas) {
+  const dan = izbraniDan ?? danOd(stari[0], pas);
   const tece = vnos.do === null;
   const ure = {}; // samo vtipkana polja
   for (const polje of ['od', 'do']) {
@@ -39,7 +40,7 @@ export function razresiObdobje(vnos, { blizu, dan: izbraniDan, znotraj = [], sta
   /** Trenutki, ko je na dan `d` vtipkana ura: običajno eden, ob premiku ure nobeden ali dva. */
   const naDan = (polje, d) => minuteZaUro(d, ure[polje].ura, ure[polje].minuta, pas);
   const naslednjiDan = (minuta) => premakniDan(danOd(minuta, pas), 1);
-  const najvecCezPolnoc = Math.max(NAJDALJSA_IZMENA, staroTrajanje + ODSTOPANJE);
+  const najvecCezPolnoc = Math.max(NAJDALJSA_IZMENA, stari ? stari[1] - stari[0] + ODSTOPANJE : 0);
   const verjetno = (od, do_) => do_ <= zdaj
     && (tece ? od <= do_ : od < do_)
     && (danOd(od, pas) === danOd(do_, pas) || do_ - od <= najvecCezPolnoc);
@@ -50,12 +51,15 @@ export function razresiObdobje(vnos, { blizu, dan: izbraniDan, znotraj = [], sta
     return istiDan.length ? istiDan : drugiDan;
   };
 
+  /** Se katera od razlag dotika starega zapisa (z okolico) ali prisotnosti izbranega dne? */
+  const okolica = stari ? [[stari[0] - OKOLICA, stari[1] + OKOLICA]] : znotraj;
+  const sodiZraven = (od) => konciPo(od).some((konec) => okolica.some(([zacetek, zadnja]) => od <= zadnja && konec >= zacetek));
+
   const zacetkiPoDnevih = () => {
     if (!ure.od) return [[vnos.od]];
-    const [isti, prejsnji, naslednji] = [dan, premakniDan(dan, -1), premakniDan(dan, 1)].map((d) => naDan('od', d));
-    if (blizu !== undefined) return [isti, prejsnji, naslednji];
-    const vPrisotnosti = (zacetki) => zacetki.filter((z) => znotraj.some(([od, do_]) => z >= od && z < do_));
-    return [vPrisotnosti(isti), vPrisotnosti(naslednji), isti];
+    const [isti, prejsnji, naslednji] = [0, -1, 1].map((n) => naDan('od', premakniDan(dan, n)));
+    const zraven = [isti, prejsnji, naslednji].map((zacetki) => zacetki.filter(sodiZraven));
+    return [...zraven, isti, ...(stari ? [prejsnji, naslednji] : [])];
   };
 
   for (const zacetki of zacetkiPoDnevih()) {
@@ -84,7 +88,7 @@ export function razresiObdobje(vnos, { blizu, dan: izbraniDan, znotraj = [], sta
  */
 export function razresiOdhod(besedilo, { pas, konec, odseki }, zdaj) {
   const zacetek = odseki[odseki.length - 1].zacetek;
-  const r = razresiObdobje({ od: zacetek, do: besedilo }, { blizu: zacetek, staroTrajanje: konec - zacetek, zdaj }, pas);
+  const r = razresiObdobje({ od: zacetek, do: besedilo }, { stari: [zacetek, konec], zdaj }, pas);
   if (r.do !== undefined) return { minuta: r.do };
   if (r.napaka === 'VRSTNI_RED' || r.napaka === 'PRIHODNOST') {
     const { ura, minuta } = preberiUro(besedilo);

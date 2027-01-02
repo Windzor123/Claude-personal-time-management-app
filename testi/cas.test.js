@@ -129,6 +129,6 @@ describe('izpis', () => {
     assert.equal(izpisUrMinut(45), '0:45');
     assert.equal(izpisUrMinut(1625), '27:05');
   });
-  test('dan po slovensko', () => assert.equal(izpisDneva('2026-12-31'), 'četrtek, 31. 12. 2026'));
-  test('datum brez dneva v tednu', () => assert.equal(izpisDatuma('2026-03-09'), '9. 3. 2026'));
+  test('dan po slovensko', () => assert.equal(izpisDneva('2026-12-31'), 'četrtek, 31.\u00A012.\u00A02026'));
+  test('datum brez dneva v tednu se ne prelomi', () => assert.equal(izpisDatuma('2026-03-09'), '9.\u00A03.\u00A02026'));
 });

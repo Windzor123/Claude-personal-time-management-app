@@ -30,8 +30,15 @@ describe('dan, ki mu prisotnost pripada', () => {
   test('privzeti dan je dan odprte prisotnosti, sicer današnji', () => {
     const noc = dotiki(['22:00', 'vzdr']);
     assert.equal(privzetiDan(noc, u('+1 1:00'), LJ), DAN);
-    assert.equal(privzetiDan(konecDela(noc, u('+1 1:00')), u('+1 1:00'), LJ), NASLEDNJI);
     assert.equal(privzetiDan([], u('9:00'), LJ), DAN);
+  });
+  test('po nočni izmeni velja njen dan, dokler ne mine današnji datum ali se ne začne nov prihod', () => {
+    const noc = dotiki(['22:00', 'vzdr'], ['+1 6:00', 'konec']);
+    assert.equal(privzetiDan(noc, u('+1 6:05'), LJ), DAN);
+    assert.equal(privzetiDan(noc, u('+1 23:59'), LJ), DAN);
+    assert.equal(privzetiDan(noc, u('+2 0:00'), LJ), '2027-01-02');
+    assert.equal(privzetiDan(preklopi(noc, delo('plan'), u('+1 20:00'), LJ), u('+1 20:30'), LJ), NASLEDNJI);
+    assert.equal(privzetiDan(dotiki(['7:00', 'vzdr'], ['15:00', 'konec']), u('+1 7:00'), LJ), NASLEDNJI);
   });
 });
 
@@ -113,13 +120,17 @@ describe('predlaganiPredmeti: izbira projekta ali stroja brez tipkanja', () => {
   ];
   const ps = dotiki(['7:00', 'vzdr', { predmet: 1 }], ['8:00', 'sest', { predmet: 2 }], ['9:00', 'vzdr', { predmet: 1 }], ['10:00', 'vzdr', { predmet: 4 }], ['11:00', 'plan']);
   const imena = (...x) => predlaganiPredmeti(ps, predmeti, ...x).map((p) => p.ime);
-  test('najprej nazadnje uporabljeni, nato ostali po abecedi, skriti nikoli', () => {
-    assert.deepEqual(imena(''), ['Stroj A', 'Stroj B', 'Arhiv', 'Čistilna linija']);
+  test('nazadnje uporabljeni najprej; skriti in nikjer uporabljeni (napačno vpisani) nikoli', () => {
+    assert.deepEqual(imena(''), ['Stroj A', 'Stroj B']);
   });
   test('tipkanje seznam zoži ne glede na velikost črk', () => {
     assert.deepEqual(imena('STROJ'), ['Stroj A', 'Stroj B']);
-    assert.deepEqual(imena(' čist'), ['Čistilna linija']);
+    assert.deepEqual(imena(' oj b'), ['Stroj B']);
+    assert.deepEqual(imena('čist'), []);
   });
-  test('omejitev števila', () => assert.deepEqual(imena('', 2), ['Stroj A', 'Stroj B']));
-  test('v celoti vpisanega imena ne predlaga še enkrat', () => assert.deepEqual(imena('stroj a'), []));
+  test('že vpisanega imena ne ponudi še enkrat, druga pa', () => {
+    assert.deepEqual(imena('', 'stroj a'), ['Stroj B']);
+    assert.deepEqual(imena('stroj a', 'stroj a'), []);
+  });
+  test('omejitev števila', () => assert.deepEqual(imena('', '', 1), ['Stroj A']));
 });

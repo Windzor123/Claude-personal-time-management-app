@@ -1,4 +1,4 @@
-// Majhni gradniki vmesnika: elementi, osveževanje brez utripanja, okna in polje za uro.
+// Majhni gradniki vmesnika: elementi, osveževanje brez utripanja, dvojni dotik, okna in polje za uro.
 
 import { izpisUre } from './cas.js';
 import { oblikujMedTipkanjem, oblikujUro } from './vnos.js';
@@ -39,18 +39,52 @@ export function narisi(element, model, zgradi) {
   if (mesto >= 0) element.querySelectorAll(ZAUZETO)[mesto]?.focus({ preventScroll: true });
 }
 
+// ---------------------------------------------------------------- dvojni dotik
+
+const DVOJNI_DOTIK_MS = 400;
+const DVOJNI_DOTIK_PX = 40;
+
+/**
+ * Drugi dotik na istem mestu prezre. Sicer bi zadel gumb, ki se je pod prstom pojavil šele po prvem: ploščico pod
+ * pravkar zaprtim oknom ali »Izbriši« v pravkar odprtem. Izjema so gumbi z data-ponavljaj, npr. puščici za dan.
+ */
+export function prezriDvojneDotike() {
+  let prejsnji = null;
+  let dotik = false;
+  let ura;
+  addEventListener('pointerdown', () => { dotik = true; }, true);
+  addEventListener('click', (e) => {
+    if (!dotik) return; // tipkovnica ali klik, ki ga je oznaka posredovala svojemu polju
+    dotik = false;
+    const dvojni = prejsnji && Math.hypot(e.clientX - prejsnji.x, e.clientY - prejsnji.y) < DVOJNI_DOTIK_PX;
+    prejsnji = { x: e.clientX, y: e.clientY };
+    clearTimeout(ura);
+    ura = setTimeout(() => { prejsnji = null; }, DVOJNI_DOTIK_MS);
+    if (dvojni && !e.target.closest('[data-ponavljaj]')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+}
+
 // ---------------------------------------------------------------- okna
 
 /**
  * Odpre okno in vrne obljubo z odgovorom. Če uporabnik okno zapre brez odgovora (tudi z gesto nazaj), je odgovor undefined.
  * `zgradi(odgovori)` vrne vsebino; prvi naslov dobi fokus, da se tipkovnica ne odpre sama.
+ * Gesta nazaj v obrazcu čez cel zaslon najprej vpraša, če je v njem že kaj vnesenega.
  */
 export function odpriOkno(zgradi, { celo = false } = {}) {
   return new Promise((konec) => {
     let odgovor;
+    let vneseno = false;
     const okno = h('dialog', { class: celo && 'celo' });
     const zapri = () => { okno.remove(); konec(odgovor); };
-    okno.append(...vsebina([zgradi((vrednost) => { odgovor = vrednost; okno.close(); zapri(); })]));
+    const odgovori = (vrednost) => { odgovor = vrednost; okno.close(); zapri(); };
+    okno.append(...vsebina([zgradi(odgovori)]));
+    for (const dogodek of ['input', 'change']) okno.addEventListener(dogodek, () => { vneseno = true; });
+    okno.addEventListener('cancel', async (e) => {
+      if (!celo || !vneseno) return;
+      e.preventDefault();
+      if (await vprasaj({ naslov: 'Zavržem popravke?', da: 'Zavrzi', ne: 'Nadaljuj urejanje' })) odgovori();
+    });
     const naslov = okno.querySelector('h1');
     naslov.id = 'naslov-okna';
     naslov.tabIndex = -1;

@@ -1,25 +1,45 @@
-// Urejevalnik enega zapisa: popravek obstoječega ali dodajanje pozabljenega.
+// Okna enega zapisa: vprašanje, ali drži, obrazec za popravek in dodajanje pozabljenega.
 
-import { danOd, izpisDneva, izpisTrajanja, izpisUre } from './cas.js';
-import { casi, imeOdseka, imePredmeta, opisNapake } from './besedila.js';
+import { danOd, izpisDneva, izpisTrajanja } from './cas.js';
+import { casi, imeOdseka, imePredmeta, opisNapake, opisTekocega, opisZapisa, posledice, zakajVprasamo } from './besedila.js';
 import { gumb, h, izbiraEne, kljukica, odpriOkno, poljeUre, vprasaj } from './gradniki.js';
-import { posledice, razdeliZapis, razlaga } from './okna.js';
+import { drzi, katera, odselSem, razdeliZapis, razlaga, vmesDrugoDelo } from './okna.js';
 import { predlaganiPredmeti, prisotnostiDneva } from './povzetek.js';
-import { dodaj, izbrisi, najdi, preklopi, tekoci, uredi } from './prisotnost.js';
+import { caka, dodaj, izbrisi, najdi, preklopi, tekoci, uredi } from './prisotnost.js';
 import { sPredmetom } from './stanje.js';
 import { razresiObdobje } from './vnos.js';
+
+/** Dotik zapisa: dokler čaka na odgovor, ima vprašanje prednost pred obrazcem. */
+export const odpriZapis = (app, odsekId) => (caka(app.stanje.prisotnosti, odsekId, app.zdaj()) ? vprasajAliDrzi : urediZapis)(app, odsekId);
+
+async function vprasajAliDrzi(app, odsekId) {
+  const zdaj = app.zdaj();
+  const izbrano = await odpriOkno((odgovori) => [
+    h('h1', {}, opisZapisa(app.stanje, odsekId, zdaj)),
+    h('p', {}, `${zakajVprasamo(app.stanje.prisotnosti, odsekId, zdaj)} Ali drži?`),
+    h('div', { class: 'izbire' },
+      gumb('tipka', 'Drži', () => odgovori(drzi)),
+      gumb('tipka', 'Odšel sem ob …', () => odgovori(odselSem)),
+      gumb('tipka', 'Začel sem drugo delo ob …', () => odgovori(vmesDrugoDelo)),
+      gumb('tipka', 'Popravi zapis', () => odgovori(urediZapis)),
+      gumb('tipka konec', 'Odgovorim pozneje', () => odgovori())),
+  ]);
+  await izbrano?.(app, odsekId);
+}
 
 /** Polje za projekt ali stroj s predlogi, ki jih izbereš z dotikom. */
 function poljePredmeta(app, ime, onspremembe) {
   const predlogi = h('div', { class: 'moznosti' });
   const vnos = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'sentences', enterkeyhint: 'done', maxlength: 80 });
   vnos.value = ime;
+  let iskano = ''; // dokler uporabnik ne tipka, so predlogi nazadnje uporabljeni
   const pokazi = () => {
-    onspremembe(vnos.value);
-    predlogi.replaceChildren(...predlaganiPredmeti(app.stanje.prisotnosti, app.stanje.predmeti, vnos.value)
-      .map((p) => gumb('tipka nizka', p.ime, () => { vnos.value = p.ime; pokazi(); })));
+    predlogi.replaceChildren(...predlaganiPredmeti(app.stanje.prisotnosti, app.stanje.predmeti, iskano, vnos.value)
+      .map((p) => gumb('tipka nizka', p.ime, () => { vnos.value = p.ime; iskano = ''; vnos.dispatchEvent(new Event('change', { bubbles: true })); })));
   };
-  vnos.addEventListener('input', pokazi);
+  vnos.addEventListener('focus', () => vnos.select());
+  vnos.addEventListener('input', () => { iskano = vnos.value; onspremembe(vnos.value); pokazi(); });
+  vnos.addEventListener('change', () => { onspremembe(vnos.value); pokazi(); });
   vnos.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); vnos.blur(); } });
   pokazi();
   return h('div', { class: 'polje' }, h('label', {}, h('span', { class: 'oznaka' }, 'Projekt ali stroj'), vnos), predlogi);
@@ -30,9 +50,10 @@ function poljePredmeta(app, ime, onspremembe) {
  *   naslov, pas, od, do (minuti ali null), tece, zacetek/konec (napisa polj), lastnosti (začetne; predmet kot ime),
  *   razresi({ od, do }) → { od, do } | { izbira, polje } | { napaka, polje }
  *   uveljavi(stanje, { od, do }, lastnosti, zdaj) → { prisotnosti, predmeti }
+ *   dejanje      začetek sporočila po shranitvi, npr. 'Popravljen zapis'
  *   brezId       zapis, ki ga urejamo; med posledicami ga ne naštevamo
  *   obvestilo    vrstica nad polji
- *   dejanja(oblikuj, zapri) → dodatni gumbi na dnu
+ *   zgoraj, spodaj (sPopravki, zapri) → dodatni gumbi; sPopravki() vrne funkcijo, ki uveljavi neshranjene popravke
  */
 function obrazec(app, opis) {
   return odpriOkno((odgovori) => {
@@ -44,48 +65,42 @@ function obrazec(app, opis) {
     const do_ = poljeUre(opis.konec, opis.do, opis.pas, { onspremembe: spremenjeno, izklopljeno: opis.tece, namestoUre: opis.tece ? 'teče' : '' });
     const polja = { od, do: do_ };
 
-    const sporoci = (besedilo, polje) => {
-      polja[polje]?.napacno(true);
-      izid.replaceChildren(h('p', { class: 'napaka' }, besedilo));
-      return null;
-    };
-
     /** Prebere obrazec, pokaže razlago in posledice; vrne { od, do } ali null, če vnos še ni uporaben. */
     function osvezi({ zahtevaj = false } = {}) {
       clearTimeout(odlog);
       od.napacno(false);
       do_.napacno(false);
+      const sporoci = (besedilo, polje) => {
+        polja[polje]?.napacno(true);
+        izid.replaceChildren(h('p', { class: 'napaka' }, besedilo));
+        if (zahtevaj) izid.scrollIntoView({ block: 'nearest' });
+        return null;
+      };
       if (!zahtevaj && !(od.jeVnesena() && (opis.tece || do_.jeVnesena()))) { izid.replaceChildren(); return null; }
       const zdaj = app.zdaj();
       const r = opis.razresi({ od: od.vrednost(), do: opis.tece ? null : do_.vrednost() }, zdaj);
       if (r.izbira) {
-        izid.replaceChildren(h('p', {}, 'To noč je bila ta ura dvakrat. Katera velja?'), h('div', { class: 'vrsta' },
-          gumb('tipka nizka', 'Pred premikom ure', () => { polja[r.polje].doloci(r.izbira[0]); osvezi(); }),
-          gumb('tipka nizka', 'Po premiku ure', () => { polja[r.polje].doloci(r.izbira[1]); osvezi(); })));
+        izid.replaceChildren(...katera(r.izbira, (m) => { polja[r.polje].doloci(m); osvezi(); }));
+        if (zahtevaj) izid.scrollIntoView({ block: 'nearest' });
         return null;
       }
       if (r.napaka) return sporoci(opisNapake({ koda: r.napaka }, opis.pas), r.polje);
       if (zahtevaj && !lastnosti.vrsta) return sporoci('Izberi dejavnost.');
       try {
         const poskus = opis.uveljavi(app.stanje, r, lastnosti.vrsta ? lastnosti : { ...lastnosti, vrsta: 'odmor' }, zdaj);
-        return pokazi(r, posledice(app.stanje, poskus.prisotnosti, zdaj, opis.pas, opis.brezId));
+        izid.replaceChildren(...razlaga([
+          { besedilo: `${izpisDneva(danOd(r.od, opis.pas))}, ${izpisTrajanja(Math.max(0, (r.do ?? zdaj) - r.od))}` },
+          ...posledice(app.stanje, poskus.prisotnosti, zdaj, opis.pas, opis.brezId),
+        ]));
+        return r;
       } catch (e) { return sporoci(opisNapake(e, opis.pas)); }
-    }
-    function pokazi(r, vrstice) {
-      const konec = r.do ?? app.zdaj();
-      izid.replaceChildren(...razlaga([{ besedilo: `${izpisDneva(danOd(r.od, opis.pas))}, ${izpisTrajanja(Math.max(0, konec - r.od))}` }, ...vrstice]));
-      return r;
     }
 
     async function shrani() {
       const r = osvezi({ zahtevaj: true });
-      if (!r) return;
-      const zdaj = app.zdaj();
-      const ime = imeOdseka(app.stanje, lastnosti);
-      if (await app.spremeni((s) => opis.uveljavi(s, r, lastnosti, zdaj), { zdaj, opis: `${opis.glagol}: ${ime}, ${r.do === null ? `od ${izpisUre(r.od, opis.pas)}` : casi(r.od, r.do, opis.pas)}` })) odgovori(true);
+      if (r && await app.spremeni((s, zdaj) => opis.uveljavi(s, r, lastnosti, zdaj), `${opis.dejanje} ${imeOdseka(app.stanje, lastnosti)}, ${casi(r.od, r.do, opis.pas)}`)) odgovori();
     }
 
-    /** Dejanja na dnu okna upoštevajo tudi še neshranjene popravke v obrazcu. */
     const sPopravki = () => {
       const r = osvezi({ zahtevaj: true });
       return r && ((s) => opis.uveljavi(s, r, lastnosti, app.zdaj()));
@@ -103,8 +118,9 @@ function obrazec(app, opis) {
     if (opis.od !== null) osvezi();
 
     return [
-      h('div', { class: 'glava-okna' }, gumb('besedni', 'Prekliči', () => odgovori(false)), h('h1', {}, opis.naslov), gumb('besedni', 'Shrani', shrani)),
+      h('div', { class: 'glava-okna' }, gumb('besedni', 'Prekliči', () => odgovori()), h('h1', {}, opis.naslov), gumb('besedni', 'Shrani', shrani)),
       opis.obvestilo && h('p', { class: 'poudarek' }, opis.obvestilo),
+      opis.zgoraj?.(sPopravki, odgovori),
       h('div', { class: 'polja' }, od.element, do_.element),
       izid,
       izbiraEne('Dejavnost', [...dejavnosti, ['odmor', 'Odmor']], lastnosti.vrsta === 'odmor' ? 'odmor' : lastnosti.dejavnost, (v) => {
@@ -114,7 +130,7 @@ function obrazec(app, opis) {
       }),
       samoDelo,
       h('label', { class: 'polje' }, h('span', { class: 'oznaka' }, 'Opomba'), opomba),
-      opis.dejanja && h('div', { class: 'vrsta' }, opis.dejanja(sPopravki, () => odgovori(false))),
+      opis.spodaj && h('div', { class: 'vrsta' }, opis.spodaj(sPopravki, odgovori)),
     ];
   }, { celo: true });
 }
@@ -126,49 +142,45 @@ function zLastnostmi(stanje, { vrsta, dejavnost, izredno, predam, imePredmeta: i
 }
 
 export async function urediZapis(app, odsekId) {
-  const najden = najdi(app.stanje.prisotnosti, odsekId);
-  if (!najden) return;
-  const { prisotnost, odsek, mesto, od, do: do_ } = najden;
+  const { stanje } = app;
+  const zdaj = app.zdaj();
+  const { prisotnost, odsek, mesto, od, do: do_ } = najdi(stanje.prisotnosti, odsekId);
   const { pas } = prisotnost;
   const tece = do_ === null;
-  const ime = imeOdseka(app.stanje, odsek);
-  const staroTrajanje = (do_ ?? app.zdaj()) - od;
+
+  const novOdZdaj = (sPopravki, zapri) => tece && odsek.vrsta === 'delo' && od < zdaj && gumb('tipka nizka sredinska polna', 'Nov zapis od zdaj', async () => {
+    const popravi = sPopravki();
+    if (!popravi) return;
+    const shranjeno = await app.spremeni((s, ob) => {
+      const p = popravi(s);
+      const { vrsta, dejavnost } = najdi(p.prisotnosti, odsekId).odsek;
+      return { ...p, prisotnosti: preklopi(p.prisotnosti, { vrsta, dejavnost }, ob, app.pas()) };
+    }, opisTekocega);
+    if (!shranjeno) return;
+    zapri();
+    urediZapis(app, tekoci(app.stanje.prisotnosti).id);
+  });
+  const razdeliObUri = (sPopravki, zapri) => gumb('tipka nizka sredinska', 'Razdeli ob …', async () => {
+    const popravi = sPopravki();
+    if (popravi && await razdeliZapis(app, odsekId, popravi)) zapri();
+  });
+  const izbrisiZapis = (zapri) => !tece && gumb('tipka nizka sredinska', 'Izbriši zapis', async () => {
+    if (!await vprasaj({ naslov: 'Izbrišem zapis?', besedilo: [`${opisZapisa(stanje, odsekId, zdaj)}.`, 'Ta čas bo ostal nezabeležen.'], da: 'Izbriši' })) return;
+    if (await app.spremeni((s) => ({ prisotnosti: izbrisi(s.prisotnosti, odsekId) }), `Izbrisan zapis ${imeOdseka(stanje, odsek)}, ${casi(od, do_, pas)}`, [odsekId])) zapri();
+  });
 
   await obrazec(app, {
     naslov: tece ? 'Tekoči zapis' : 'Zapis',
-    glagol: 'Popravljeno',
+    dejanje: 'Popravljen zapis',
     pas, od, do: do_, tece, brezId: odsekId,
-    obvestilo: odsek.nepotrjeno && `Zapis traja ${izpisTrajanja(staroTrajanje)} brez vmesnega dotika. Popravi ga ali ga shrani, če drži.`,
+    obvestilo: caka(stanje.prisotnosti, odsekId, zdaj) && `${zakajVprasamo(stanje.prisotnosti, odsekId, zdaj)} Popravi zapis ali ga shrani, če drži.`,
     zacetek: mesto === 0 ? 'Začetek (prihod)' : 'Začetek',
     konec: !tece && mesto === prisotnost.odseki.length - 1 ? 'Konec (odhod)' : 'Konec',
-    lastnosti: { ...odsek, imePredmeta: imePredmeta(app.stanje, odsek.predmet) },
-    razresi: (vnos, zdaj) => razresiObdobje(vnos, { blizu: od, staroTrajanje, zdaj }, pas),
-    uveljavi: (s, r, lastnosti, zdaj) => zLastnostmi(s, lastnosti, (nove) => uredi(s.prisotnosti, odsekId, {
-      od: r.od === od ? undefined : r.od, do: r.do === do_ ? undefined : r.do, lastnosti: nove,
-    }, zdaj)),
-    dejanja: (sPopravki, zapri) => [
-      tece && odsek.vrsta === 'delo' && gumb('tipka nizka sredinska', 'Nov zapis od zdaj', async () => {
-        const popravi = sPopravki();
-        if (!popravi) return;
-        const zdaj = app.zdaj();
-        const shranjeno = await app.spremeni((s) => {
-          const p = popravi(s);
-          return { ...p, prisotnosti: preklopi(p.prisotnosti, { vrsta: 'delo', dejavnost: odsek.dejavnost }, zdaj, app.pas()) };
-        }, { zdaj, opis: `${ime} od ${izpisUre(zdaj, pas)}` });
-        if (!shranjeno) return;
-        zapri();
-        urediZapis(app, tekoci(app.stanje.prisotnosti).id);
-      }),
-      gumb('tipka nizka sredinska', 'Razdeli ob …', async () => {
-        const popravi = sPopravki();
-        if (popravi && await razdeliZapis(app, odsekId, popravi)) zapri();
-      }),
-      !tece && gumb('tipka nizka sredinska', 'Izbriši zapis', async () => {
-        if (!await vprasaj({ naslov: 'Izbrišem zapis?', besedilo: [`${ime}, ${casi(od, do_, pas)}.`, 'Čas bo ostal viden kot nezabeleženo.'], da: 'Izbriši' })) return;
-        const zdaj = app.zdaj();
-        if (await app.spremeni((s) => ({ prisotnosti: izbrisi(s.prisotnosti, odsekId) }), { zdaj, opis: `Izbrisano: ${ime}, ${casi(od, do_, pas)}`, dovoljeniIzbrisi: [odsekId] })) zapri();
-      }),
-    ],
+    lastnosti: { ...odsek, imePredmeta: imePredmeta(stanje, odsek.predmet) },
+    razresi: (vnos, ob) => razresiObdobje(vnos, { stari: [od, do_ ?? ob], zdaj: ob }, pas),
+    uveljavi: (s, r, lastnosti, ob) => zLastnostmi(s, lastnosti, (nove) => uredi(s.prisotnosti, odsekId, { od: r.od, do: r.do ?? undefined, lastnosti: nove }, ob)),
+    zgoraj: novOdZdaj,
+    spodaj: (sPopravki, zapri) => [razdeliObUri(sPopravki, zapri), izbrisiZapis(zapri)],
   });
 }
 
@@ -178,7 +190,7 @@ export async function dodajZapis(app, dan, { od = null, do: do_ = null } = {}) {
   const pas = dneva[0]?.pas ?? app.pas();
   await obrazec(app, {
     naslov: 'Nov zapis',
-    glagol: 'Dodano',
+    dejanje: 'Dodan zapis',
     pas, od, do: do_, tece: false, zacetek: 'Začetek', konec: 'Konec',
     lastnosti: { vrsta: null, dejavnost: null, izredno: false, predam: false, imePredmeta: '', opomba: '' },
     razresi: (vnos, zdaj) => razresiObdobje(vnos, { dan, znotraj: dneva.map((p) => [p.odseki[0].zacetek, p.konec ?? zdaj]), zdaj }, pas),

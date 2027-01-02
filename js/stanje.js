@@ -4,7 +4,7 @@
 
 import { Napaka, preveri, primerjaj } from './prisotnost.js';
 
-export const RAZVELJAVI_MINUT = 60;
+const RAZVELJAVI_MINUT = 60;
 const KOPIJA_VELJA_MINUT = 7 * 1440;
 
 const ZACETNE_DEJAVNOSTI = [
@@ -51,15 +51,16 @@ function zRazveljavitvijo(prej, potem, { zdaj, opis, ponovi = false }) {
 
 /**
  * Uveljavi spremembo. `f(stanje)` vrne samo spremenjene dele: { prisotnosti?, dejavnosti?, predmeti? }.
+ * `opis` za »Razveljavi« je besedilo ali funkcija novega stanja, kadar mora povedati, kaj se je res zgodilo.
  * Če bi z njo izginil kak zapis, ki ni v `dovoljeniIzbrisi`, se ne zgodi nič: napaka POTRDI_IZBRIS
- * zapise našteje, da lahko vmesnik vpraša.
+ * zapise našteje in priloži stanje, v katerem so, da lahko vmesnik vpraša.
  */
 export function uveljavi(stanje, f, { zdaj, opis, dovoljeniIzbrisi = [] }) {
   const novo = { ...stanje, ...f(stanje) };
   preveri(novo.prisotnosti);
   const { izbrisani } = primerjaj(stanje.prisotnosti, novo.prisotnosti, zdaj);
-  if (izbrisani.some((z) => !dovoljeniIzbrisi.includes(z.odsek.id))) throw new Napaka('POTRDI_IZBRIS', { izbrisani });
-  return zRazveljavitvijo(stanje, novo, { zdaj, opis });
+  if (izbrisani.some((z) => !dovoljeniIzbrisi.includes(z.odsek.id))) throw new Napaka('POTRDI_IZBRIS', { izbrisani, stanje });
+  return zRazveljavitvijo(stanje, novo, { zdaj, opis: typeof opis === 'function' ? opis(novo) : opis });
 }
 
 export const lahkoRazveljavi = ({ razveljavi: r }, zdaj) => r !== null && zdaj - r.ob <= RAZVELJAVI_MINUT;
@@ -78,8 +79,9 @@ export function razveljavi(stanje, zdaj) {
 
 /** Zamenja vse podatke s tistimi iz preverjene kopije (glej preberiKopijo). */
 export function uvozi(stanje, { prisotnosti, dejavnosti, predmeti, izdelana }, zdaj) {
+  preveri(prisotnosti);
   const kopija = { ob: izdelana ? Math.floor(Date.parse(izdelana) / 60000) : zdaj, sprememb: stanje.sprememb + 1 };
-  return zRazveljavitvijo(stanje, { ...stanje, prisotnosti, dejavnosti, predmeti, kopija }, { zdaj, opis: 'Uvoz kopije' });
+  return zRazveljavitvijo(stanje, { ...stanje, prisotnosti, dejavnosti, predmeti, kopija }, { zdaj, opis: 'Obnovitev iz kopije' });
 }
 
 /** Uporabnik je potrdil, da je kopija shranjena. `sprememb` je števec ob pripravi kopije, ne ob potrditvi. */

@@ -131,6 +131,6 @@ export const izpisUrMinut = (minut) => `${Math.floor(minut / 60)}:${dvomestno(mi
 
 export function izpisDatuma(dan) {
   const [leto, mesec, d] = dan.split('-').map(Number);
-  return `${d}. ${mesec}. ${leto}`;
+  return `${d}.${NEDELJIVI}${mesec}.${NEDELJIVI}${leto}`;
 }
 export const izpisDneva = (dan) => `${DNEVI[danVTednu(dan) - 1]}, ${izpisDatuma(dan)}`;

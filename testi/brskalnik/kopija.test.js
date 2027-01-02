@@ -48,11 +48,13 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     assert.equal(ime, 'delovni-cas-kopija-2026-12-31-0300.txt');
 
     const novi = await prizgi('2027-01-04 7:00');
-    await novi.tapni('Imaš varnostno kopijo? Obnovi jo.');
+    await novi.tapni('Imaš varnostno kopijo? Obnovi podatke iz nje.');
     await uvozi(novi, vsebina);
     await novi.okno().getByText('V telefonu: brez zapisov.').waitFor();
-    await novi.okno().getByText('V kopiji: 5 zapisov, 30. 12. 2026; narejena četrtek, 31. 12. 2026 ob 3:00.').waitFor();
-    await novi.tapni('Zamenjaj', 'V redu');
+    await novi.okno().getByText('V kopiji: 5 zapisov, 30. 12. 2026; narejena 31. 12. 2026 ob 3:00.').waitFor();
+    await novi.tapni('Zamenjaj');
+    await novi.okno().getByText('V telefonu: 5 zapisov, 30. 12. 2026.').waitFor();
+    await novi.tapni('V redu');
     assert.deepEqual(podatki(await novi.stanje()), podatki(await stari.stanje()));
     assert.equal((await novi.stanje()).prisotnosti.length, 2);
   });
@@ -69,9 +71,9 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
 
     await izvozi(a);
     await a.tapni('Da, shranjena je');
-    await a.stran.getByText('Zadnja kopija: sreda, 30. 12. 2026 ob 7:00. Vsebuje vse zapise.').waitFor();
+    await a.stran.getByText('Zadnja kopija: 30. 12. 2026 ob 7:00. Vsebuje vse zapise.').waitFor();
     await dan(a, ['7:30', 'Zdaj', 'Sestanek', 'Kopija']);
-    await a.stran.getByText('Zadnja kopija: sreda, 30. 12. 2026 ob 7:00. Poznejših sprememb v njej ni.').waitFor();
+    await a.stran.getByText('Zadnja kopija: 30. 12. 2026 ob 7:00. Poznejših sprememb v njej ni.').waitFor();
   });
 
   test('sprememba med izvozom in potrditvijo ni zajeta v kopiji', async () => {
@@ -89,12 +91,28 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     const a = await prizgi('2026-12-30 7:00', zIzborom);
     await napolni(a);
     await a.tapni('Kopija', 'Shrani kopijo');
-    await a.stran.getByText('Zadnja kopija: četrtek, 31. 12. 2026 ob 3:00. Vsebuje vse zapise.').waitFor();
+    await a.stran.getByText('Zadnja kopija: 31. 12. 2026 ob 3:00. Vsebuje vse zapise.').waitFor();
     const vsebina = await a.stran.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle(window.imeKopije)).getFile()).text());
     const novi = await prizgi('2027-01-04 7:00');
     await uvozi(novi, vsebina);
     await novi.tapni('Zamenjaj', 'V redu');
     assert.deepEqual(podatki(await novi.stanje()), podatki(await a.stanje()));
+  });
+
+  test('če zapisane datoteke ni mogoče preveriti ali se ne ujema, kopije ne šteje za shranjeno', async () => {
+    const a = await prizgi('2026-12-30 7:00', { priprava: () => {
+      window.showSaveFilePicker = async () => ({ name: 'moja.txt', createWritable: async () => ({ write: async () => {}, close: async () => {} }), getFile: async () => new File(['{"pol'], 'moja.txt') });
+    } });
+    await dan(a, ['7:00', 'Planiranje', 'Kopija', 'Shrani kopijo']);
+    await a.stran.getByText('Je datoteka moja.txt res shranjena?').waitFor();
+    assert.equal((await a.stanje()).kopija, null);
+  });
+
+  test('če izbira mesta odpove, datoteko prenese po običajni poti', async () => {
+    const a = await prizgi('2026-12-30 7:00', { priprava: () => { window.showSaveFilePicker = async () => { throw new DOMException('ni dovoljeno', 'NotAllowedError'); }; } });
+    await dan(a, ['7:00', 'Planiranje']);
+    assert.equal(JSON.parse((await izvozi(a)).vsebina).prisotnosti.length, 1);
+    await a.stran.getByText(/res shranjena\?/).waitFor();
   });
 
   test('preklican izbor mesta ne šteje za kopijo', async () => {
@@ -117,6 +135,23 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     assert.notEqual((await a.stanje()).kopija, null);
   });
 
+  test('neuspelo deljenje pove, kaj storiti; preklicano ne reče nič', async () => {
+    const a = await prizgi('2026-12-30 7:00', { priprava: () => {
+      navigator.canShare = () => true;
+      navigator.share = async () => { throw new DOMException('', window.izid); };
+    } });
+    await dan(a, ['7:00', 'Planiranje', 'Kopija']);
+    await a.stran.evaluate(() => { window.izid = 'NotAllowedError'; });
+    await a.tapni('Deli kopijo');
+    await a.okno().getByText('Uporabi gumb »Shrani kopijo«.').waitFor();
+    await a.tapni('V redu');
+    await a.stran.evaluate(() => { window.izid = 'AbortError'; });
+    await a.tapni('Deli kopijo');
+    await a.gumb('Shrani kopijo').waitFor();
+    assert.equal(await a.okno().count(), 0);
+    assert.equal(await a.stran.getByText(/res shranjena\?/).count(), 0);
+  });
+
   test('poškodovane, tuje ali neberljive datoteke ne uvozi in podatkov ne spremeni', async () => {
     const a = await prizgi('2026-12-30 7:00');
     await napolni(a);
@@ -125,14 +160,24 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     const pokvarjena = JSON.parse(vsebina);
     pokvarjena.prisotnosti[0].odseki[1].zacetek += 100_000;
     for (const [datoteka, razlaga] of [
-      ['ni kopija', 'Datoteke ni mogoče prebrati.'], [vsebina.slice(0, -40), 'Datoteke ni mogoče prebrati.'],
+      ['ni kopija', 'Datoteka ni kopija ali pa je poškodovana.'], [vsebina.slice(0, -40), 'Datoteka ni kopija ali pa je poškodovana.'],
       ['{"nekaj": 1}', 'Ta datoteka ni varnostna kopija te aplikacije.'], [JSON.stringify(pokvarjena), 'Kopija je poškodovana'],
     ]) {
       await uvozi(a, datoteka);
+      await a.okno().getByRole('heading', { name: 'Obnovitev ni mogoča' }).waitFor();
       await a.okno().getByText(razlaga).waitFor();
       await a.tapni('V redu');
     }
     assert.deepEqual(await a.stanje(), prej);
+    await a.stran.locator('input[type=file]').evaluate((e) => { if (e.value) throw new Error('izbor mora biti prazen, da lahko isto datoteko izbereš še enkrat'); });
+  });
+
+  test('podatki o telefonu: obseg, trajna shramba, zagon z ikone', async () => {
+    const a = await prizgi('2026-12-29 7:00', { priprava: () => { navigator.storage.persisted = async () => false; } });
+    await dan(a, ['7:00', 'Planiranje'], ['8:00', 'Konec dela'], ['2026-12-31 7:00', 'Sestanek', 'Kopija']);
+    await a.stran.locator('.podatki dd', { hasText: /^[0-9a-f]+$/ }).waitFor(); // oznaka različice pride iz predpomnilnika
+    const podatki = (await a.vrstice('.podatki')).slice(0, -1);
+    assert.deepEqual(podatki, ['Podatki', '2 zapisa, od 29. 12. 2026 do 31. 12. 2026', 'Trajna shramba', 'ne', 'Odprta z ikone', 'ne', 'Različica']);
   });
 
   test('uvoz čez obstoječe zapise opozori na novejše, zamenja vse in se da razveljaviti', async () => {
@@ -147,7 +192,9 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     await uvozi(a, vsebina);
     await a.tapni('Zamenjaj', 'V redu');
     assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '→ 8:00']);
-    await a.tapni('Zdaj', 'Razveljavi');
+    await a.tapni('Zdaj');
+    assert.equal(await a.sporocilo(), 'Obnovitev iz kopije');
+    await a.tapni('Razveljavi');
     assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '→ 8:00', '9:00 Sestanek', '→ 10:00']);
   });
 
@@ -165,6 +212,6 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     await dan(a, ['2026-12-20 7:02', 'Zdaj']);
     assert.equal(await opozorilo.count(), 0, 'brez novih zapisov stara kopija zadošča');
     await dan(a, ['7:02', 'Planiranje']);
-    assert.equal(await opozorilo.innerText(), 'Zadnja varnostna kopija je stara 12 dni.');
+    assert.equal(await opozorilo.innerText(), 'Zadnja kopija je stara 12 dni. Naredi novo.');
   });
 });

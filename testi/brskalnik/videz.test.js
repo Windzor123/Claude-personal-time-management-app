@@ -51,15 +51,15 @@ async function obhod(a, preveri) {
   await dan(['10:00', 'Sestanek'], ['10:05', 'Začel sem prej']); await preveri('začel sem prej');
   await a.tapni('Prekliči');
   await dan(['14:10']); await preveri('vprašanje po štirih urah');
-  await a.tapni('Vmes drugo delo'); await preveri('vmes drugo delo');
+  await a.tapni('Drugo delo od …'); await preveri('drugo delo');
   await a.tapni('Prekliči');
   await dan(['14:20', 'Nabava in ponudbe']); await preveri('vprašanje za končan zapis');
   await a.tapni(/^Ali drži/); await preveri('okno z vprašanjem');
   await a.tapni('Odgovorim pozneje');
   await dan(['15:05', 'Konec dela']); await preveri('konec dela');
   await a.tapni('Dan'); await preveri('dan');
-  await a.stran.locator('.zapis').nth(1).tap(); await a.tapni('Izbriši zapis'); await preveri('izbris');
-  await a.tapni('Izbriši'); await a.zaprtoOkno(); await preveri('dan z nezabeleženim časom');
+  await a.dotakni(a.stran.locator('.zapis').nth(1)); await a.tapni('Izbriši zapis'); await preveri('izbris');
+  await a.tapni('Izbriši'); await a.zaprtoOkno(); await preveri('dan z nezabeleženim časom in razveljavitvijo');
   await a.tapni('Dodaj zapis'); await preveri('nov zapis');
   await a.tapni('Prekliči', 'Kopija'); await preveri('kopija');
 }

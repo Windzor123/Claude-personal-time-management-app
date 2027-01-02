@@ -30,13 +30,26 @@ function odpriBazo(ime) {
   return izid(zahteva);
 }
 
-async function preberi(tx) {
+async function preberiSurovo(tx) {
   const [ostalo, prisotnosti] = await Promise.all([
     izid(tx.objectStore(OSTALO).get(KLJUC)),
     izid(tx.objectStore(PRISOTNOSTI).getAll()),
   ]);
-  prisotnosti.sort((a, b) => a.odseki[0].zacetek - b.odseki[0].zacetek);
   return { ...novoStanje(), ...ostalo, prisotnosti };
+}
+
+async function preberi(tx) {
+  const stanje = await preberiSurovo(tx);
+  stanje.prisotnosti.sort((a, b) => a.odseki[0].zacetek - b.odseki[0].zacetek);
+  return stanje;
+}
+
+/** Vse, kar je v bazi, brez urejanja in preverjanja: za reševanje podatkov, kadar se aplikacija ne more zagnati. */
+export async function resiPodatke(ime = 'delovni-cas') {
+  const baza = await odpriBazo(ime);
+  try {
+    return await preberiSurovo(baza.transaction([PRISOTNOSTI, OSTALO], 'readonly'));
+  } finally { baza.close(); }
 }
 
 function sCasovnoOmejitvijo(obljuba) {

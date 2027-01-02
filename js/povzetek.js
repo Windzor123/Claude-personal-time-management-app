@@ -2,7 +2,7 @@
 // Samo sešteva; zapisov nikoli ne spreminja.
 
 import { danOd } from './cas.js';
-import { odprta, tekoci } from './prisotnost.js';
+import { tekoci } from './prisotnost.js';
 
 const MINUT_V_DNEVU = 1440;
 
@@ -11,9 +11,11 @@ export const danPrisotnosti = (prisotnost) => danOd(prisotnost.odseki[0].zacetek
 
 export const prisotnostiDneva = (prisotnosti, dan) => prisotnosti.filter((p) => danPrisotnosti(p) === dan);
 
+/** Dan, ki ga uporabnik ima za današnjega: po nočni izmeni je to do polnoči še njen dan, ne nov prazen datum. */
 export function privzetiDan(prisotnosti, zdaj, pas) {
-  const p = odprta(prisotnosti);
-  return p ? danPrisotnosti(p) : danOd(zdaj, pas);
+  const danes = danOd(zdaj, pas);
+  const zadnja = prisotnosti.at(-1);
+  return zadnja && (zadnja.konec === null || danOd(zadnja.konec, pas) === danes) ? danPrisotnosti(zadnja) : danes;
 }
 
 /** Prisotnost z izračunanimi konci; tekoči zapis traja do `zdaj`. */
@@ -86,20 +88,15 @@ export function nadaljuj(prisotnosti, zdaj, najvec = 2) {
   return opravila;
 }
 
-/** Projekti in stroji za izbiro z dotikom: najprej nazadnje uporabljeni, nato ostali po abecedi. */
-export function predlaganiPredmeti(prisotnosti, predmeti, vpisano, najvec = 6) {
-  const iskano = vpisano.trim().toLocaleLowerCase('sl');
-  const mesto = new Map();
-  for (let i = prisotnosti.length - 1; i >= 0; i--) {
-    for (const { predmet } of prisotnosti[i].odseki.toReversed()) {
-      if (predmet !== null && !mesto.has(predmet)) mesto.set(predmet, mesto.size);
-    }
-  }
-  const ustrezni = predmeti.filter(({ ime, skrit }) => {
-    const malo = ime.toLocaleLowerCase('sl');
-    return !skrit && malo.includes(iskano) && malo !== iskano;
-  });
-  return ustrezni
-    .sort((a, b) => (mesto.get(a.id) ?? Infinity) - (mesto.get(b.id) ?? Infinity) || a.ime.localeCompare(b.ime, 'sl'))
+/**
+ * Projekti in stroji za izbiro z dotikom, nazadnje uporabljeni najprej. `iskano` je vtipkano besedilo, `izbran` ime,
+ * ki je že v polju. Predmet brez zapisov (napačno vpisan in popravljen) se ne ponudi.
+ */
+export function predlaganiPredmeti(prisotnosti, predmeti, iskano, izbran = '', najvec = 6) {
+  const malo = (besedilo) => besedilo.trim().toLocaleLowerCase('sl');
+  const poId = new Map(predmeti.map((p) => [p.id, p]));
+  const uporabljeni = new Set(prisotnosti.toReversed().flatMap((p) => p.odseki.toReversed().map((o) => o.predmet)));
+  return [...uporabljeni].map((id) => poId.get(id))
+    .filter((p) => p && !p.skrit && malo(p.ime).includes(malo(iskano)) && malo(p.ime) !== malo(izbran))
     .slice(0, najvec);
 }

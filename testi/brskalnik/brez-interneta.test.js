@@ -22,7 +22,7 @@ describe('delovanje brez interneta', { timeout: 120_000 }, () => {
     let a = await odpri('2026-12-31 9:00');
     await a.tapni('Sestanek', 'Izredno');
     await a.ob('9:20');
-    assert.equal(await a.cas(), '20\u00A0min, od 9:00');
+    assert.equal(await a.cas(), '20 min, od 9:00');
     await vPredpomnilniku(a);
 
     await okolje.zapriBrskalnik();
@@ -32,7 +32,7 @@ describe('delovanje brez interneta', { timeout: 120_000 }, () => {
 
     a = await odpri('2026-12-31 11:47');
     assert.equal(await a.naslovZaslona(), 'Sestanek');
-    assert.equal(await a.cas(), '2\u00A0h 47\u00A0min, od 9:00');
+    assert.equal(await a.cas(), '2 h 47 min, od 9:00');
     assert.equal(await a.gumb('Izredno').getAttribute('aria-pressed'), 'true');
     await a.tapni('Planiranje');
     await a.ob('12:00');

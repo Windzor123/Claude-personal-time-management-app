@@ -1,5 +1,7 @@
 // Skupno za preizkuse v brskalniku: Chromium, nastavljen kot uporabnikov telefon.
 // Telefon: zaslon 1220 × 2712, razmerje 3, torej približno 407 × 904 točk; brez sistemskih vrstic ostane okoli 840.
+import { after, before } from 'node:test';
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -47,11 +49,35 @@ export async function prizgiTelefon(nastavitve = {}) {
   };
 }
 
+/**
+ * Za en `describe`: en brskalnik, v njem vsak preizkus dobi nov, prazen telefon. Vrne `zacni(t, cas, nastavitve)`, ki
+ * odpre aplikacijo in po koncu preizkusa preveri, da v njej ni bilo nobene napake.
+ * `nastavitve.priprava` teče v strani pred zagonom aplikacije.
+ */
+export function zaPreizkuse(skupneNastavitve = {}) {
+  let telefon;
+  before(async () => { telefon = await prizgiTelefon(skupneNastavitve); });
+  after(async () => { await telefon.pospravi(); });
+  return async (t, cas = '2026-12-31 6:55', { priprava, ...nastavitve } = {}) => {
+    const kontekst = await telefon.novTelefon(nastavitve);
+    if (priprava) await kontekst.addInitScript(priprava);
+    const a = await odpriAplikacijo(kontekst, telefon.streznik.naslov, cas);
+    t.after(async () => { await kontekst.close(); assert.deepEqual(a.napake, []); });
+    return a;
+  };
+}
+
 /** '2026-12-31 9:42' ali z zamikom '2026-07-01 9:42 +02:00' → trenutek; 10 sekund čez polno minuto. */
 function trenutek(cas) {
   const [, dan, ura, minuta, zamik = '+01:00'] = cas.match(/^(\S+) (\d+):(\d+)(?: (\S+))?$/);
   return new Date(`${dan}T${ura.padStart(2, '0')}:${minuta}:10${zamik}`);
 }
+
+/** Presledek, ki se ne lomi, je v preizkusih navaden presledek. */
+const navadno = (besedilo) => besedilo.replaceAll('\u00A0', ' ');
+
+const ISTO_MESTO_PX = 45;
+const PREMOR_MS = 450;
 
 /** Odpre aplikacijo ob dani uri in vrne opravila, s katerimi preizkus posnema uporabnika. */
 export async function odpriAplikacijo(kontekst, naslov, cas) {
@@ -67,8 +93,31 @@ export async function odpriAplikacijo(kontekst, naslov, cas) {
   await stran.locator('#ploscice button').first().waitFor();
 
   const gumb = (ime) => stran.getByRole('button', { name: ime, exact: typeof ime === 'string' });
+  const besedilo = async (lokator) => navadno(await lokator.textContent());
+  let zadnjiDotik = { x: -1000, y: -1000, ob: 0 };
   const aplikacija = {
     stran, napake, gumb,
+    /** Dotik kot ga naredi človek: na istem mestu ne dvakrat v hipu, ker aplikacija tak dotik prezre. */
+    async dotakni(lokator) {
+      await lokator.scrollIntoViewIfNeeded().catch(() => lokator.scrollIntoViewIfNeeded()); // zaslon se je vmes narisal na novo
+      const r = await lokator.boundingBox();
+      const mesto = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      const cakaj = PREMOR_MS - (performance.now() - zadnjiDotik.ob);
+      if (cakaj > 0 && Math.hypot(mesto.x - zadnjiDotik.x, mesto.y - zadnjiDotik.y) < ISTO_MESTO_PX) await new Promise((ok) => { setTimeout(ok, cakaj); });
+      await lokator.tap();
+      zadnjiDotik = { ...mesto, ob: performance.now() };
+    },
+    /** Dvojni dotik na istem mestu elementa, ne glede na to, kaj je tam po prvem; vrne to mesto. */
+    async dvakratTapni(lokator, vodoravno = 0.5) {
+      const r = await lokator.boundingBox();
+      const mesto = { x: r.x + r.width * vodoravno, y: r.y + r.height / 2 };
+      await stran.touchscreen.tap(mesto.x, mesto.y);
+      await new Promise((ok) => { setTimeout(ok, 120); });
+      await stran.touchscreen.tap(mesto.x, mesto.y);
+      zadnjiDotik = { ...mesto, ob: performance.now() };
+      await aplikacija.stanje();
+      return mesto;
+    },
     /** Čas mine, uporabnik spet pogleda na telefon. '9:42' velja za isti dan. */
     async ob(novCas) {
       const polni = novCas.includes(' ') && /^\d{4}-/.test(novCas) ? novCas : `${dan} ${novCas}`;
@@ -78,17 +127,21 @@ export async function odpriAplikacijo(kontekst, naslov, cas) {
     },
     /** Dotakne se gumbov po vrsti in po vsakem počaka, da je sprememba v bazi in na zaslonu. */
     async tapni(...imena) {
-      for (const ime of imena) { await gumb(ime).first().tap(); await aplikacija.stanje(); }
+      for (const ime of imena) { await aplikacija.dotakni(gumb(ime).first()); await aplikacija.stanje(); }
     },
-    izberi: (ime) => stran.getByRole('radio', { name: ime, exact: true }).tap(),
-    naslovZaslona: () => stran.locator('#tekoci h1').textContent(),
-    cas: () => stran.locator('#tekoci .cas').textContent(),
-    sporocilo: () => stran.locator('#sporocilo').textContent(),
+    /** ['7:00', 'Planiranje', 'Izredno'], … : ob uri se dotakne navedenih gumbov. */
+    async dan(...dogodki) { for (const [ura, ...gumbi] of dogodki) { await aplikacija.ob(ura); await aplikacija.tapni(...gumbi); } },
+    izberi: (ime) => aplikacija.dotakni(stran.getByRole('radio', { name: ime, exact: true })),
+    naslovZaslona: () => besedilo(stran.locator('#tekoci h1')),
+    cas: () => besedilo(stran.locator('#tekoci .cas')),
+    sporocilo: () => besedilo(stran.locator('#sporocilo')),
     okno: () => stran.locator('dialog'),
     zaprtoOkno: () => stran.locator('dialog').waitFor({ state: 'detached' }),
-    async vpisi(polje, stevke) { await stran.getByLabel(polje).tap(); await stran.keyboard.type(stevke); },
+    /** Besedilo zaslona ali zgornjega okna po vrsticah. */
+    vrstice: async (izbirnik = 'dialog') => navadno(await stran.locator(izbirnik).last().innerText()).split('\n').map((v) => v.trim()).filter(Boolean),
+    async vpisi(polje, stevke) { await aplikacija.dotakni(stran.getByLabel(polje)); await stran.keyboard.type(stevke); },
     /** Celice tabele po vrsticah, brez okrasnih vrstic. */
-    tabela: (izbirnik) => stran.locator(izbirnik).evaluate((t) => [...t.querySelectorAll('tbody tr:not([aria-hidden])')].map((v) => [...v.cells].map((c) => c.textContent.replaceAll('\u00A0', ' ')))),
+    tabela: async (izbirnik) => JSON.parse(navadno(await stran.locator(izbirnik).evaluate((t) => JSON.stringify([...t.querySelectorAll('tbody tr:not([aria-hidden])')].map((v) => [...v.cells].map((c) => c.textContent)))))),
     /** Zapisi, kot so v bazi: ['6:55 Planiranje', '7:10 Sestanek izredno', '→ 15:05'] */
     async zapisi() {
       const s = await aplikacija.stanje();

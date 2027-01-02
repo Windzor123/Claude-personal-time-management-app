@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   preveri, odprta, tekoci, najdi, preklopi, konecDela, uredi, premakniOdhod, razdeli, dodaj,
-  izbrisi, izbrisiPrisotnost, vprasanje, potrdi, odselOb, vmesOb, primerjaj,
+  izbrisi, izbrisiPrisotnost, vprasanje, caka, potrdi, odselOb, vmesOb, primerjaj,
 } from '../js/prisotnost.js';
 import { LJ, u, delo, ODMOR, opis, zamrzni, napaka } from './pomoc.js';
 
@@ -362,9 +362,6 @@ describe('vprasanje in odgovori', () => {
   test('kdor popravi konec predolgega zapisa, je na vprašanje že odgovoril', () => {
     const odhod = dotiki(['6:55', 'admin'], ['15:05', 'konec']);
     assert.deepEqual(opis(premakniOdhod(odhod, odhod[0].id, u('14:00'), u('15:10'))), ['6:55 admin → 14:00']);
-    const naslednji = dotiki(['6:55', 'admin'], ['14:20', 'nabava']);
-    const zacelPrej = uredi(naslednji, id(naslednji, '14:20'), { od: u('12:00') }, u('14:25'));
-    assert.deepEqual(opis(zacelPrej), ['6:55 admin · 12:00 nabava → …']);
   });
   test('popravek, ki konca predolgega zapisa ne spremeni, vprašanja ne odstrani', () => {
     const ps = dotiki(['6:00', 'plan'], ['6:55', 'admin'], ['14:20', 'nabava'], ['15:00', 'sest'], ['15:30', 'konec']);
@@ -416,11 +413,60 @@ describe('ročni popravek nepotrjenega zapisa je odgovor', () => {
     assert.deepEqual(opis(razdeli(ps, id(ps, '9:00'), u('11:00'), u('15:00'))), ['9:00 vzdr · 11:00 vzdr · 14:10 admin → …']);
     assert.deepEqual(opis(dodaj(ps, delo('sest'), u('11:00'), u('12:00'), u('15:00'), LJ)), ['9:00 vzdr · 11:00 sest · 12:00 vzdr · 14:10 admin → …']);
   });
+  test('caka: končan zapis, dokler je nepotrjen; tekoči, kadar je vprašanje zanj odprto', () => {
+    const stanje = (ura) => ['9:00', '14:10'].map((od) => caka(ps, id(ps, od), u(ura)));
+    assert.deepEqual(stanje('14:20'), [true, false]);
+    assert.deepEqual(stanje('18:10'), [true, true]);
+    assert.equal(caka(potrdi(ps, id(ps, '9:00'), u('14:20')), id(ps, '9:00'), u('14:20')), false);
+  });
   test('potrdi jo odstrani in ne spremeni ničesar drugega', () => {
     const po = potrdi(ps, id(ps, '9:00'), u('15:00'));
     assert.deepEqual(opis(po), ['9:00 vzdr · 14:10 admin → …']);
     assert.ok(!('nepotrjeno' in po[0].odseki[0]));
     assert.equal(po[0].potrjeno, u('14:10'));
+  });
+});
+
+describe('popravek nikoli tiho ne potrdi zapisa, ki je tudi po njem predolg', () => {
+  const ps = dotiki(['9:00', 'vzdr'], ['14:10', 'admin']);
+  const noc = dotiki(['14:00', 'admin'], ['15:00', 'vzdr'], ['+1 7:05', 'sest']);
+  const zdaj = u('+1 7:10');
+  test('»Začel sem prej« odgovori za zapis pred njim samo, če ta potem traja manj kot 4 ure', () => {
+    const zacelPrej = (ura) => opis(uredi(ps, id(ps, '14:10'), { od: u(ura) }, u('14:20')));
+    assert.deepEqual(zacelPrej('13:00'), ['9:00 vzdr? · 13:00 admin → …'], 'natanko 4 h');
+    assert.deepEqual(zacelPrej('12:59'), ['9:00 vzdr · 12:59 admin → …']);
+  });
+  test('»Začel sem prej« zjutraj ne potrdi zapisa, pozabljenega čez noč', () => {
+    const po = uredi(noc, id(noc, '+1 7:05'), { od: u('+1 7:00') }, zdaj);
+    assert.deepEqual(opis(po), ['14:00 admin · 15:00 vzdr? · +1 7:00 sest → …']);
+    assert.equal(vprasanje(po, zdaj).do, u('+1 7:00'));
+  });
+  test('ob dotiku po 12 urah od prihoda vprašanje ostane, čeprav je zapis krajši: uporabnik je morda vmes odšel', () => {
+    const klic = dotiki(['7:00', 'admin'], ['11:00', 'plan'], ['15:30', 'admin'], ['19:05', 'vzdr']);
+    const caka = (ura) => uredi(klic, id(klic, '19:05'), { od: u(ura) }, u('19:10'))[0].odseki[2].nepotrjeno;
+    assert.deepEqual([caka('19:00'), caka('18:50')], [true, true]);
+  });
+  test('»Končal sem prej« je odgovor, razen če zapis še vedno traja vsaj 12 ur', () => {
+    const koncan = dotiki(['15:00', 'vzdr'], ['+1 7:05', 'konec']);
+    const konec = (ura) => opis(premakniOdhod(koncan, koncan[0].id, u(ura), zdaj));
+    assert.deepEqual(konec('+1 7:00'), ['15:00 vzdr? → +1 7:00']);
+    assert.deepEqual(konec('+1 3:00'), ['15:00 vzdr? → +1 3:00'], 'natanko 12 h');
+    assert.deepEqual(konec('+1 2:59'), ['15:00 vzdr → +1 2:59']);
+  });
+  test('»Razdeli« in »Dodaj zapis« odgovorita samo za dele, krajše od 12 ur', () => {
+    assert.deepEqual(opis(razdeli(noc, id(noc, '15:00'), u('16:00'), zdaj)), ['14:00 admin · 15:00 vzdr · 16:00 vzdr? · +1 7:05 sest → …']);
+    assert.deepEqual(opis(razdeli(noc, id(noc, '15:00'), u('+1 3:00'), zdaj)), ['14:00 admin · 15:00 vzdr? · +1 3:00 vzdr · +1 7:05 sest → …']);
+    assert.deepEqual(opis(dodaj(noc, ODMOR, u('15:30'), u('16:00'), zdaj, LJ)), ['14:00 admin · 15:00 vzdr · 15:30 (odmor) · 16:00 vzdr? · +1 7:05 sest → …']);
+    assert.deepEqual(opis(dodaj(noc, ODMOR, u('+1 4:00'), u('+1 4:30'), zdaj, LJ)), ['14:00 admin · 15:00 vzdr? · +1 4:00 (odmor) · +1 4:30 vzdr · +1 7:05 sest → …']);
+  });
+  test('»Začel sem drugo delo«: če bi novo delo trajalo vsaj 12 ur, vpraša še zanj', () => {
+    const vmes = (ura, novo = delo('nabava')) => opis(vmesOb(noc, id(noc, '15:00'), u(ura), novo, zdaj));
+    assert.deepEqual(vmes('16:00'), ['14:00 admin · 15:00 vzdr · 16:00 nabava? · +1 7:05 sest → …']);
+    assert.deepEqual(vmes('16:00', null), ['14:00 admin · 15:00 vzdr · 16:00 (prazno) · +1 7:05 sest → …']);
+    assert.deepEqual(vmes('20:00'), ['14:00 admin · 15:00 vzdr · 20:00 nabava · +1 7:05 sest → …']);
+    const tece = dotiki(['15:00', 'vzdr']);
+    const poVmes = (ura) => vprasanje(vmesOb(tece, id(tece, '15:00'), u(ura), delo('nabava'), zdaj), zdaj)?.od;
+    assert.deepEqual([poVmes('16:00'), poVmes('20:00')], [u('16:00'), undefined]);
   });
 });
 

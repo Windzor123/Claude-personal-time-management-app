@@ -459,7 +459,7 @@ describe('Nočna izmena od 22. do 6. ure', () => {
     );
   });
 
-  test('dokler izmena teče, je tudi po polnoči prikazan dan prihoda', () => {
+  test('dokler izmena teče in še do konca dneva, ko se konča, je prikazan dan prihoda', () => {
     const prihod = m('2026-03-10T22:00+01:00');
     const poPolnoci = m('2026-03-11T02:15+01:00');
     const tece = seznam(prisotnost([[prihod, 'nadzor']], null));
@@ -467,7 +467,8 @@ describe('Nočna izmena od 22. do 6. ure', () => {
 
     assert.equal(privzetiDan(tece, poPolnoci, PAS), '2026-03-10');
     assert.equal(povzetekDneva(tece, '2026-03-10', poPolnoci).prisotnost, 255); // 4 h 15 min
-    assert.equal(privzetiDan(koncana, m('2026-03-11T06:05+01:00'), PAS), '2026-03-11');
+    assert.equal(privzetiDan(koncana, m('2026-03-11T06:05+01:00'), PAS), '2026-03-10');
+    assert.equal(privzetiDan(koncana, m('2026-03-12T06:05+01:00'), PAS), '2026-03-12');
   });
 });
 

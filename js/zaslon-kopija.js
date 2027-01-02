@@ -1,11 +1,11 @@
 // Zaslon »Kopija«: varnostna kopija v datoteko in obnovitev iz nje.
 
-import { danOd, izpisDatuma, izpisDneva, izpisUre, lokalno, minutaZdaj } from './cas.js';
+import { danOd, izpisDatuma, izpisUre, lokalno, minutaZdaj } from './cas.js';
 import { opisNapake, zapisov } from './besedila.js';
 import { gumb, h, narisi, sporoci, vprasaj } from './gradniki.js';
 import { izdelajKopijo, preberiKopijo } from './kopija.js';
 import { potrdiKopijo, uvozi } from './stanje.js';
-import { naIPhonu, zIkone } from './telefon.js';
+import { naIPhonu, prenesi, zIkone } from './telefon.js';
 
 // Deljenje na Androidu sprejme .txt, .json pa ne, zato je kopija besedilna datoteka.
 const VRSTA = 'text/plain';
@@ -46,9 +46,7 @@ export function zaslonKopija(app) {
         if (e.name === 'AbortError') return; // uporabnik je izbiro zaprl
       }
     }
-    const naslov = URL.createObjectURL(new Blob([kopija.besedilo], { type: VRSTA }));
-    h('a', { href: naslov, download: kopija.ime }).click();
-    setTimeout(() => URL.revokeObjectURL(naslov), 60_000);
+    prenesi(kopija.ime, kopija.besedilo);
     cakajPotrditev(kopija);
   }
 
@@ -71,14 +69,14 @@ export function zaslonKopija(app) {
     const [prvi, zadnji] = [prisotnosti[0], prisotnosti.at(-1)].map((p) => izpisDatuma(danOd(p.odseki[0].zacetek, p.pas)));
     return `${zapisov(stevilo)}, ${prvi === zadnji ? prvi : `od ${prvi} do ${zadnji}`}`;
   };
-  const kdaj = (minuta) => `${izpisDneva(danOd(minuta, app.pas()))} ob ${izpisUre(minuta, app.pas())}`;
+  const kdaj = (minuta) => `${izpisDatuma(danOd(minuta, app.pas()))} ob ${izpisUre(minuta, app.pas())}`;
 
   async function obnovi(datoteka) {
     let kopija;
     try {
       kopija = preberiKopijo(await datoteka.text());
     } catch (e) {
-      await sporoci('Uvoz ni mogoč', opisNapake(e.koda ? e : { koda: 'KOPIJA_NEBERLJIVA' }));
+      await sporoci('Obnovitev ni mogoča', opisNapake(e.koda ? e : { koda: 'KOPIJA_NEBERLJIVA' }));
       return;
     }
     const { prisotnosti } = app.stanje;
@@ -96,7 +94,7 @@ export function zaslonKopija(app) {
     });
     if (!da) return;
     const zdaj = app.zdaj();
-    if (await app.izvedi((s) => uvozi(s, kopija, zdaj))) await sporoci('Podatki so obnovljeni', `Zdaj je v telefonu ${obseg(app.stanje)}.`);
+    if (await app.izvedi((s) => uvozi(s, kopija, zdaj))) await sporoci('Podatki so obnovljeni', `V telefonu: ${obseg(app.stanje)}.`);
   }
 
   async function poizvedi() {
@@ -132,7 +130,7 @@ export function zaslonKopija(app) {
           !(naIPhonu && lahkoDeli) && gumb('tipka glavna polna', 'Shrani kopijo', shrani),
           lahkoDeli && gumb(`tipka polna sredinska ${naIPhonu ? 'glavna' : ''}`, naIPhonu ? 'Shrani kopijo' : 'Deli kopijo', deli),
         ],
-      h('p', { class: 'tiho' }, 'Kopija naj bo zunaj telefona, na primer v oblaku ali na računalniku. V njej so vsi zapisi in ni šifrirana.'),
+      h('p', { class: 'tiho' }, 'Kopija naj bo zunaj telefona, na primer v oblaku ali na računalniku. Vsebuje vse zapise in ni šifrirana.'),
       h('h2', {}, 'Obnovitev'),
       h('p', { class: 'tiho' }, 'Obnovitev zamenja vse podatke v aplikaciji s tistimi iz datoteke.'),
       h('label', { class: 'tipka sredinska polna izbor-datoteke' }, 'Obnovi iz kopije', izborDatoteke),
@@ -144,8 +142,8 @@ export function zaslonKopija(app) {
         ['Različica', m.telefon.razlicica ?? ''],
       ].map(([ime, vrednost]) => [h('dt', {}, ime), h('dd', {}, vrednost)])),
       h('p', { class: 'tiho' }, naIPhonu
-        ? 'Podatke izbriše odstranitev aplikacije z začetnega zaslona. Pred tem naredi kopijo.'
-        : 'Podatke izbriše brisanje podatkov v Chromu (»Delete browsing data«) ali podatkov aplikacije Chrome v nastavitvah telefona. Pred tem naredi kopijo.'),
+        ? 'Če aplikacijo odstraniš z začetnega zaslona, izgubiš vse zapise. Pred tem naredi kopijo.'
+        : 'Če v Chromu izbrišeš podatke brskanja (»Delete browsing data«) ali v nastavitvah telefona podatke aplikacije Chrome, izgubiš vse zapise. Pred tem naredi kopijo.'),
     ]);
   }
   return { osvezi, poizvedi };
