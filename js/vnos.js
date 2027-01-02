@@ -5,7 +5,7 @@
 import { danOd, kandidatiZaUro, minuteZaUro, preberiUro, premakniDan } from './cas.js';
 
 const NAJDALJSA_IZMENA = 960; // 16 ur; daljši zapis čez polnoč je skoraj zagotovo tipkarska napaka
-const ODSTOPANJE = 720; // zapis, ki je bil že prej predolg, se sme podaljšati še za toliko
+const ODSTOPANJE = 720; // za toliko se sme podaljšati zapis, ki je bil že prej predolg
 const OKOLICA = 180; // 3 ure: ura tako blizu staremu zapisu sodi k njemu, čeprav je na drugi strani polnoči
 
 /** '1505' → '15:05'; česar ni mogoče prebrati, pusti pri miru. */
@@ -36,18 +36,19 @@ export function razresiObdobje(vnos, { stari, dan: izbraniDan, znotraj = [], zda
     ure[polje] = preberiUro(vnos[polje]);
     if (!ure[polje]) return { napaka: 'oblika', polje };
   }
+  if (!ure.od && !ure.do) return { od: vnos.od, do: vnos.do };
 
   /** Trenutki, ko je na dan `d` vtipkana ura: običajno eden, ob premiku ure nobeden ali dva. */
   const naDan = (polje, d) => minuteZaUro(d, ure[polje].ura, ure[polje].minuta, pas);
   const naslednjiDan = (minuta) => premakniDan(danOd(minuta, pas), 1);
-  const najvecCezPolnoc = Math.max(NAJDALJSA_IZMENA, stari ? stari[1] - stari[0] + ODSTOPANJE : 0);
-  const verjetno = (od, do_) => do_ <= zdaj
-    && (tece ? od <= do_ : od < do_)
+  let najvecCezPolnoc = NAJDALJSA_IZMENA;
+  const verjetno = (od, do_) => (tece ? od <= do_ : od < do_)
     && (danOd(od, pas) === danOd(do_, pas) || do_ - od <= najvecCezPolnoc);
 
   const konciPo = (od) => {
     if (!ure.do) return [vnos.do ?? zdaj].filter((konec) => verjetno(od, konec));
-    const [istiDan, drugiDan] = [danOd(od, pas), naslednjiDan(od)].map((d) => naDan('do', d).filter((konec) => verjetno(od, konec)));
+    const [istiDan, drugiDan] = [danOd(od, pas), naslednjiDan(od)]
+      .map((d) => naDan('do', d).filter((konec) => konec <= zdaj && verjetno(od, konec)));
     return istiDan.length ? istiDan : drugiDan;
   };
 
@@ -62,13 +63,17 @@ export function razresiObdobje(vnos, { stari, dan: izbraniDan, znotraj = [], zda
     return [...zraven, isti, ...(stari ? [prejsnji, naslednji] : [])];
   };
 
-  for (const zacetki of zacetkiPoDnevih()) {
-    const mozni = zacetki.filter((od) => konciPo(od).length > 0);
-    if (mozni.length === 2) return { izbira: mozni, polje: 'od' };
-    if (mozni.length === 1) {
-      const konci = konciPo(mozni[0]);
-      if (konci.length === 2) return { izbira: konci, polje: 'do' };
-      return { od: mozni[0], do: tece ? null : konci[0] };
+  // Zapis, ki je bil že prej predolg, se sme še podaljšati, vendar šele, če krajše razlage ni.
+  for (const najvec of [NAJDALJSA_IZMENA, ...(stari ? [stari[1] - stari[0] + ODSTOPANJE] : [])]) {
+    najvecCezPolnoc = najvec;
+    for (const zacetki of zacetkiPoDnevih()) {
+      const mozni = zacetki.filter((od) => konciPo(od).length > 0);
+      if (mozni.length === 2) return { izbira: mozni, polje: 'od' };
+      if (mozni.length === 1) {
+        const konci = konciPo(mozni[0]);
+        if (konci.length === 2) return { izbira: konci, polje: 'do' };
+        return { od: mozni[0], do: tece ? null : konci[0] };
+      }
     }
   }
 

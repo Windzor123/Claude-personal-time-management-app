@@ -61,6 +61,38 @@ describe('shramba v telefonu', { timeout: 120_000 }, () => {
     assert.deepEqual(r, ['POTRDI_IZBRIS', true, true, 'brez napake']);
   });
 
+  test('zapis, dodan za nazaj, je tudi po ponovnem branju pred kasnejšimi', async () => {
+    const r = await stran.evaluate(async () => {
+      const a = await odpriShrambo();
+      await a.izvedi(dotik(600, 'planiranje'));
+      await a.izvedi((s) => uveljavi(s, (x) => ({
+        prisotnosti: dodaj(x.prisotnosti, { vrsta: 'delo', dejavnost: 'sestanek' }, T0, T0 + 60, T0 + 610, 'Europe/Ljubljana'),
+      }), { zdaj: T0 + 610, opis: '' }));
+      return [opis(a.stanje), opis((await odpriShrambo()).stanje)];
+    });
+    const poVrsti = ['0 sestanek → 60', '600 planiranje → …'];
+    assert.deepEqual(r, [poVrsti, poVrsti]);
+  });
+
+  test('rešeni podatki so po vrsti, tudi če je katera vrstica okvarjena', async () => {
+    const r = await stran.evaluate(async () => {
+      const a = await odpriShrambo();
+      await a.izvedi(dotik(600, 'planiranje'));
+      await a.izvedi((s) => uveljavi(s, (x) => ({
+        prisotnosti: dodaj(x.prisotnosti, { vrsta: 'delo', dejavnost: 'sestanek' }, T0, T0 + 60, T0 + 610, 'Europe/Ljubljana'),
+      }), { zdaj: T0 + 610, opis: '' }));
+      await new Promise((ok) => {
+        indexedDB.open('delovni-cas').onsuccess = ({ target: { result: baza } }) => {
+          const tx = baza.transaction('prisotnosti', 'readwrite');
+          tx.objectStore('prisotnosti').put({ id: 2 }); // vrstica brez zapisov, po id-ju med njima
+          tx.oncomplete = () => { baza.close(); ok(); };
+        };
+      });
+      return (await resiPodatke()).prisotnosti.map((p) => p.odseki?.[0].dejavnost ?? 'okvara');
+    });
+    assert.deepEqual(r, ['sestanek', 'planiranje', 'okvara']);
+  });
+
   test('hitri zaporedni dotiki se izvedejo vsi in po vrsti', async () => {
     const r = await stran.evaluate(async () => {
       const a = await odpriShrambo();
@@ -155,6 +187,28 @@ describe('shramba v telefonu', { timeout: 120_000 }, () => {
       return [napaka, opis(a.stanje), opis((await odpriShrambo()).stanje)];
     });
     assert.deepEqual(r, [['SHRAMBA', 'QuotaExceededError'], ['0 planiranje → …'], ['0 planiranje → …']]);
+  });
+
+  test('shramba, ki se ne odzove, javi napako, namesto da bi aplikacija obvisela', async () => {
+    const r = await stran.evaluate(async () => {
+      const pocasna = window.setTimeout;
+      window.setTimeout = (f, ms) => pocasna(f, ms / 100);
+      indexedDB.open = () => ({});
+      return odpriShrambo().then(() => null, (e) => [e.koda, e.podatki.vzrok]);
+    });
+    assert.deepEqual(r, ['SHRAMBA', 'TimeoutError']);
+  });
+
+  test('odprto okno ne zadrži nadgradnje baze v drugem oknu', async () => {
+    const r = await stran.evaluate(async () => {
+      await odpriShrambo();
+      return new Promise((ok) => {
+        const zahteva = indexedDB.open('delovni-cas', 2);
+        zahteva.onsuccess = () => { zahteva.result.close(); ok('odprta'); };
+        zahteva.onblocked = () => ok('zadržana');
+      });
+    });
+    assert.equal(r, 'odprta');
   });
 
   test('podatki preživijo zaprt brskalnik', async () => {

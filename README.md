@@ -6,11 +6,11 @@ Osebna aplikacija za telefon: za kaj gre delovni čas in koliko ga vzame izredno
 - Deluje brez interneta. Brez prijave, strežnika in analitike.
 - Zapisi ostanejo v telefonu. V tem repozitoriju je samo koda; vanj nikoli ne dodajaj varnostnih kopij ali izvozov.
 
-Narejeno je beleženje, popravki, dnevni pregled in varnostna kopija. Sledijo tedenski in mesečni pregled, urejanje dejavnosti in izvoz CSV.
+Narejeni so beleženje, popravki, dnevni pregled in varnostna kopija. Sledijo tedenski in mesečni pregled, urejanje dejavnosti in izvoz CSV.
 
 ## Podatki
 
-Zapisi so vezani na naslov, s katerega je aplikacija nameščena. Izbriše jih brisanje podatkov brskalnika, na iPhonu odstranitev aplikacije. Zato ima aplikacija varnostno kopijo: ena datoteka, ki jo shraniš zunaj telefona in iz nje obnoviš vse. Kopija ni šifrirana.
+Zapisi so vezani na naslov, s katerega je aplikacija nameščena. Izbriše jih brisanje podatkov brskalnika, na iPhonu odstranitev aplikacije. Zato ima aplikacija varnostno kopijo, eno datoteko, ki jo shraniš zunaj telefona in iz katere obnoviš vse. Kopija ni šifrirana.
 
 ## Razvoj
 

@@ -22,6 +22,7 @@ async function zazeni() {
     zdaj: () => minutaZdaj(),
     pas: pasNaprave,
     novaRazlicica: null,
+    poVrsti: (opravilo) => shramba.poVrsti(opravilo),
 
     /** Shrani novo stanje `f(stanje)`; ob napaki jo pojasni in vrne false. */
     async izvedi(f) {
@@ -139,7 +140,13 @@ async function spremljajRazlicico(app) {
   });
 }
 
-addEventListener('unhandledrejection', ({ reason }) => { sporoci('Napaka v aplikaciji', opisNapake(reason, pasNaprave())); });
+addEventListener('unhandledrejection', ({ reason }) => { sporoci(reason?.koda ? 'To ni mogoče' : 'Napaka v aplikaciji', opisNapake(reason, pasNaprave())); });
+
+async function shraniReseno() {
+  let stanje;
+  try { stanje = await resiPodatke(); } catch { await sporoci('Podatkov ni mogoče prebrati', 'Znova zaženi telefon in poskusi še enkrat.'); return; }
+  prenesi('delovni-cas-reseni-podatki.txt', izdelajKopijo(stanje, Date.now()));
+}
 
 zazeni().catch((e) => {
   document.querySelector('.zavihki').hidden = true;
@@ -147,5 +154,5 @@ zazeni().catch((e) => {
     h('h1', {}, 'Aplikacije ni mogoče zagnati'),
     h('p', {}, e.koda === 'SHRAMBA' ? `Shranjenih podatkov ni mogoče prebrati (${e.podatki.vzrok}).` : opisNapake(e, pasNaprave())),
     h('p', {}, 'Zapri aplikacijo in jo znova odpri. Če ne pomaga, znova zaženi telefon. Aplikacije ne odstranjuj in podatkov brskalnika ne briši, ker bi izgubil zapise.'),
-    gumb('tipka glavna polna', 'Shrani podatke v datoteko', async () => prenesi('delovni-cas-reseni-podatki.txt', izdelajKopijo(await resiPodatke(), Date.now())))));
+    gumb('tipka glavna polna', 'Shrani podatke v datoteko', shraniReseno)));
 });

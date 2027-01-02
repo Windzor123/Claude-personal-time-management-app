@@ -72,6 +72,20 @@ describe('delovanje brez interneta', { timeout: 120_000 }, () => {
     assert.ok(imena.length === 1 && imena[0] !== stara, `${imena}`);
   });
 
+  test('nova različica ima prednost pred opozorilom o kopiji, da je obvestilo vedno v celoti vidno', async () => {
+    const a = await odpri('2026-12-31 9:00');
+    await a.tapni('Sestanek');
+    await vPredpomnilniku(a);
+    await a.ob('2027-01-08 9:10');
+    const obvestila = a.stran.locator('#obvestila');
+    await obvestila.getByText('Varnostne kopije še ni. Naredi jo.').waitFor();
+    okolje.streznik.zamenjave.set('slog.css', slog).set('sw.js', novSw);
+    await a.ob('2027-01-08 15:20');
+    await a.gumb('Nova različica aplikacije je pripravljena. Posodobi.').waitFor();
+    assert.equal(await obvestila.locator('button').count(), 1);
+    assert.match(await a.gumb('Kopija').getAttribute('class'), /pika/);
+  });
+
   test('napol objavljene različice ne sprejme, celo pozneje sprejme', async () => {
     const a = await odpri('2026-12-31 9:00');
     const [stara] = await vPredpomnilniku(a);

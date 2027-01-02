@@ -1,11 +1,11 @@
 // Okna enega zapisa: vprašanje, ali drži, obrazec za popravek in dodajanje pozabljenega.
 
-import { danOd, izpisDneva, izpisTrajanja } from './cas.js';
-import { casi, imeOdseka, imePredmeta, opisNapake, opisTekocega, opisZapisa, posledice, zakajVprasamo } from './besedila.js';
-import { gumb, h, izbiraEne, kljukica, odpriOkno, poljeUre, vprasaj } from './gradniki.js';
+import { danOd, izpisDneva, izpisTrajanja, izpisUre } from './cas.js';
+import { casi, imeOdseka, imePredmeta, opisNapake, kajTece, opisZapisa, posledice, zakajVprasamo } from './besedila.js';
+import { gumb, h, izbiraEne, kljukica, narisi, odpriOkno, poljeUre, vprasaj } from './gradniki.js';
 import { drzi, katera, odselSem, razdeliZapis, razlaga, vmesDrugoDelo } from './okna.js';
 import { predlaganiPredmeti, prisotnostiDneva } from './povzetek.js';
-import { caka, dodaj, izbrisi, najdi, preklopi, tekoci, uredi } from './prisotnost.js';
+import { caka, dodaj, izbrisi, izvzemi, potrdi, preklopi, tekoci, uredi, zahtevajOdsek } from './prisotnost.js';
 import { sPredmetom } from './stanje.js';
 import { razresiObdobje } from './vnos.js';
 
@@ -33,10 +33,9 @@ function poljePredmeta(app, ime, onspremembe) {
   const vnos = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'sentences', enterkeyhint: 'done', maxlength: 80 });
   vnos.value = ime;
   let iskano = ''; // dokler uporabnik ne tipka, so predlogi nazadnje uporabljeni
-  const pokazi = () => {
-    predlogi.replaceChildren(...predlaganiPredmeti(app.stanje.prisotnosti, app.stanje.predmeti, iskano, vnos.value)
-      .map((p) => gumb('tipka nizka', p.ime, () => { vnos.value = p.ime; iskano = ''; vnos.dispatchEvent(new Event('change', { bubbles: true })); })));
-  };
+  // Dotik predloga polju najprej vzame fokus in sproži »change«; če bi tedaj gumb zamenjali z novim, bi se dotik izgubil.
+  const pokazi = () => narisi(predlogi, predlaganiPredmeti(app.stanje.prisotnosti, app.stanje.predmeti, iskano, vnos.value), (predmeti) => predmeti
+    .map(({ ime: predlog }) => gumb('tipka nizka', predlog, () => { vnos.value = predlog; iskano = ''; vnos.dispatchEvent(new Event('change', { bubbles: true })); })));
   vnos.addEventListener('focus', () => vnos.select());
   vnos.addEventListener('input', () => { iskano = vnos.value; onspremembe(vnos.value); pokazi(); });
   vnos.addEventListener('change', () => { onspremembe(vnos.value); pokazi(); });
@@ -52,7 +51,7 @@ function poljePredmeta(app, ime, onspremembe) {
  *   uveljavi(stanje, { od, do }, lastnosti, zdaj) → { prisotnosti, predmeti }
  *   dejanje      začetek sporočila po shranitvi, npr. 'Popravljen zapis'
  *   brezId       zapis, ki ga urejamo; med posledicami ga ne naštevamo
- *   obvestilo    vrstica nad polji
+ *   obvestilo    vprašanje, ali zapis drži; če ga obrazec pokaže, je »Shrani« odgovor nanj
  *   zgoraj, spodaj (sPopravki, zapri) → dodatni gumbi; sPopravki() vrne funkcijo, ki uveljavi neshranjene popravke
  */
 function obrazec(app, opis) {
@@ -98,7 +97,11 @@ function obrazec(app, opis) {
 
     async function shrani() {
       const r = osvezi({ zahtevaj: true });
-      if (r && await app.spremeni((s, zdaj) => opis.uveljavi(s, r, lastnosti, zdaj), `${opis.dejanje} ${imeOdseka(app.stanje, lastnosti)}, ${casi(r.od, r.do, opis.pas)}`)) odgovori();
+      const uveljavi = (s, zdaj) => {
+        const novo = opis.uveljavi(s, r, lastnosti, zdaj);
+        return opis.obvestilo ? { ...novo, prisotnosti: potrdi(novo.prisotnosti, opis.brezId, zdaj) } : novo;
+      };
+      if (r && await app.spremeni(uveljavi, `${opis.dejanje} ${imeOdseka(app.stanje, lastnosti)}, ${casi(r.od, r.do, opis.pas)}`)) odgovori();
     }
 
     const sPopravki = () => {
@@ -144,7 +147,7 @@ function zLastnostmi(stanje, { vrsta, dejavnost, izredno, predam, imePredmeta: i
 export async function urediZapis(app, odsekId) {
   const { stanje } = app;
   const zdaj = app.zdaj();
-  const { prisotnost, odsek, mesto, od, do: do_ } = najdi(stanje.prisotnosti, odsekId);
+  const { prisotnost, odsek, mesto, od, do: do_ } = zahtevajOdsek(stanje.prisotnosti, odsekId);
   const { pas } = prisotnost;
   const tece = do_ === null;
 
@@ -153,9 +156,9 @@ export async function urediZapis(app, odsekId) {
     if (!popravi) return;
     const shranjeno = await app.spremeni((s, ob) => {
       const p = popravi(s);
-      const { vrsta, dejavnost } = najdi(p.prisotnosti, odsekId).odsek;
+      const { vrsta, dejavnost } = zahtevajOdsek(p.prisotnosti, odsekId).odsek;
       return { ...p, prisotnosti: preklopi(p.prisotnosti, { vrsta, dejavnost }, ob, app.pas()) };
-    }, opisTekocega);
+    }, kajTece);
     if (!shranjeno) return;
     zapri();
     urediZapis(app, tekoci(app.stanje.prisotnosti).id);
@@ -184,16 +187,27 @@ export async function urediZapis(app, odsekId) {
   });
 }
 
-/** Dodajanje na izbrani dan; `od` in `do` sta znana, kadar zapolnjujemo nezabeležen čas. */
-export async function dodajZapis(app, dan, { od = null, do: do_ = null } = {}) {
+/** Iz nezabeleženega časa naredi odhod in nov prihod; na robu prisotnosti premakne prihod ali odhod. */
+function gumbOdsotnosti(app, odsekId, zapri) {
+  const { prisotnost: { pas, odseki }, mesto, od, do: do_ } = zahtevajOdsek(app.stanje.prisotnosti, odsekId);
+  const opis = [mesto > 0 && `odhod ob ${izpisUre(od, pas)}`, mesto < odseki.length - 1 && `prihod ob ${izpisUre(do_, pas)}`].filter(Boolean).join(', ')
+    || `izbrisan prihod–odhod ${casi(od, do_, pas)}`;
+  return gumb('tipka nizka sredinska polna', `Od ${izpisUre(od, pas)} do ${izpisUre(do_, pas)} nisem bil v službi`, async () => {
+    if (await app.spremeni((s) => ({ prisotnosti: izvzemi(s.prisotnosti, odsekId) }), opis[0].toUpperCase() + opis.slice(1))) zapri();
+  });
+}
+
+/** Dodajanje na izbrani dan; `prazen` je nezabeležen odsek { id, od, do }, ki ga zapolnjujemo. */
+export async function dodajZapis(app, dan, prazen = null) {
   const dneva = prisotnostiDneva(app.stanje.prisotnosti, dan);
   const pas = dneva[0]?.pas ?? app.pas();
   await obrazec(app, {
     naslov: 'Nov zapis',
     dejanje: 'Dodan zapis',
-    pas, od, do: do_, tece: false, zacetek: 'Začetek', konec: 'Konec',
+    pas, od: prazen?.od ?? null, do: prazen?.do ?? null, tece: false, zacetek: 'Začetek', konec: 'Konec',
     lastnosti: { vrsta: null, dejavnost: null, izredno: false, predam: false, imePredmeta: '', opomba: '' },
     razresi: (vnos, zdaj) => razresiObdobje(vnos, { dan, znotraj: dneva.map((p) => [p.odseki[0].zacetek, p.konec ?? zdaj]), zdaj }, pas),
     uveljavi: (s, r, lastnosti, zdaj) => zLastnostmi(s, lastnosti, (novo) => dodaj(s.prisotnosti, novo, r.od, r.do, zdaj, pas)),
+    zgoraj: (_, zapri) => prazen && gumbOdsotnosti(app, prazen.id, zapri),
   });
 }

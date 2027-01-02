@@ -72,6 +72,7 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     await izvozi(a);
     await a.tapni('Da, shranjena je');
     await a.stran.getByText('Zadnja kopija: 30. 12. 2026 ob 7:00. Vsebuje vse zapise.').waitFor();
+    assert.equal(await a.stran.locator('input[type=file]').evaluate((e) => e === document.activeElement), false, 'zamenjava vseh podatkov ne sme biti poudarjena');
     await dan(a, ['7:30', 'Zdaj', 'Sestanek', 'Kopija']);
     await a.stran.getByText('Zadnja kopija: 30. 12. 2026 ob 7:00. Poznejših sprememb v njej ni.').waitFor();
   });
@@ -161,7 +162,7 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     pokvarjena.prisotnosti[0].odseki[1].zacetek += 100_000;
     for (const [datoteka, razlaga] of [
       ['ni kopija', 'Datoteka ni kopija ali pa je poškodovana.'], [vsebina.slice(0, -40), 'Datoteka ni kopija ali pa je poškodovana.'],
-      ['{"nekaj": 1}', 'Ta datoteka ni varnostna kopija te aplikacije.'], [JSON.stringify(pokvarjena), 'Kopija je poškodovana'],
+      ['{"nekaj": 1}', 'Ta datoteka ni kopija te aplikacije.'], [JSON.stringify(pokvarjena), 'Kopija je poškodovana'],
     ]) {
       await uvozi(a, datoteka);
       await a.okno().getByRole('heading', { name: 'Obnovitev ni mogoča' }).waitFor();
@@ -178,6 +179,21 @@ describe('varnostna kopija', { timeout: 120_000 }, () => {
     await a.stran.locator('.podatki dd', { hasText: /^[0-9a-f]+$/ }).waitFor(); // oznaka različice pride iz predpomnilnika
     const podatki = (await a.vrstice('.podatki')).slice(0, -1);
     assert.deepEqual(podatki, ['Podatki', '2 zapisa, od 29. 12. 2026 do 31. 12. 2026', 'Trajna shramba', 'ne', 'Odprta z ikone', 'ne', 'Različica']);
+    await a.stran.getByText('Brez trajne shrambe lahko telefon ob pomanjkanju prostora podatke izbriše. Aplikacijo namesti in jo odpiraj z ikone. Kopijo naredi vsaj enkrat na teden.').waitFor();
+  });
+
+  test('ob trajni shrambi razlage o njej ni; z ikone aplikacije ne svetuje več namestitve', async () => {
+    const trajna = await prizgi('2026-12-30 7:00', { priprava: () => { navigator.storage.persisted = async () => true; } });
+    await trajna.tapni('Kopija');
+    await trajna.stran.locator('.podatki dd', { hasText: /^da$/ }).waitFor();
+    assert.equal(await trajna.stran.getByText('Brez trajne shrambe').count(), 0);
+    const zIkone = await prizgi('2026-12-30 7:00', { priprava: () => {
+      navigator.storage.persisted = async () => false;
+      const pravi = window.matchMedia.bind(window);
+      window.matchMedia = (pogoj) => (pogoj.includes('standalone') ? { matches: true } : pravi(pogoj));
+    } });
+    await zIkone.tapni('Kopija');
+    await zIkone.stran.getByText('Brez trajne shrambe lahko telefon ob pomanjkanju prostora podatke izbriše. Kopijo naredi vsaj enkrat na teden.').waitFor();
   });
 
   test('uvoz čez obstoječe zapise opozori na novejše, zamenja vse in se da razveljaviti', async () => {

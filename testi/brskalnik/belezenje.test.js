@@ -1,7 +1,7 @@
 // Zaslon »Zdaj«: vsak preizkus se dotika zaslona kot uporabnik in nato prebere bazo.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { odpriAplikacijo, zaPreizkuse } from './okolje.js';
+import { doklerNeVelja, odpriAplikacijo, zaPreizkuse } from './okolje.js';
 
 const vpisiStroj = async (a, ime) => { await a.stran.getByLabel('Projekt ali stroj').fill(ime); await a.tapni('Shrani'); await a.zaprtoOkno(); };
 const PODROBNOSTI = 'Dodaj projekt, stroj ali opombo';
@@ -111,6 +111,7 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
     assert.equal(await a.sporocilo(), 'Ni več izredno');
     await a.tapni('Lahko predam');
     assert.equal(await a.sporocilo(), 'Lahko predam od 7:00');
+    assert.deepEqual(await a.zapisi(), ['7:00 Planiranje predam', '…']);
     await a.tapni('Lahko predam');
     assert.equal(await a.sporocilo(), 'Ne predam');
     await a.dan(['7:30', 'Sestanek'], ['7:29', 'Odmor']); // telefon je vmes uro popravil za minuto nazaj
@@ -188,6 +189,15 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
     assert.equal(await a.sporocilo(), 'Izredno od 7:40');
   });
 
+  test('»Šele od zdaj« ob izklopu: prejšnji del ostane izreden', async (t) => {
+    const a = await zacni(t);
+    await a.dan(['8:00', 'Vzdrževalna dela', 'Izredno'], ['10:30', 'Izredno']);
+    assert.equal(await a.sporocilo(), 'Ni več izredno');
+    await a.tapni('Šele od zdaj');
+    assert.deepEqual(await a.zapisi(), ['8:00 Vzdrževalna dela izredno', '10:30 Vzdrževalna dela', '…']);
+    assert.equal(await a.sporocilo(), 'Načrtovano od 10:30');
+  });
+
   test('čas teče tudi brez dotika in se po ponovnem zagonu ne spremeni', async (t) => {
     const prva = await zacni(t);
     await prva.dan(['7:00', 'Planiranje'], ['7:59']);
@@ -231,6 +241,26 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
     assert.deepEqual(drugo.napake, []);
   });
 
+  test('okno pove, če je zapis medtem končalo ali izbrisalo drugo okno', async (t) => {
+    const a = await zacni(t);
+    const drugo = await odpriAplikacijo(a.stran.context(), a.stran.url(), '2026-12-31 7:00');
+    await a.dan(['7:00', 'Planiranje'], ['8:00', 'Sestanek', 'Začel sem prej']);
+    await drugo.dan(['8:10', 'Konec dela']);
+    await a.dan(['8:12', /^5 min/]);
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '7:55 Sestanek', '→ 8:10']);
+    assert.equal(await a.sporocilo(), 'Sestanek 7:55–8:10');
+
+    await a.dan(['8:20', 'Planiranje'], ['12:30', 'Dan']);
+    await a.dotakni(a.stran.locator('.zapis', { hasText: 'od 8:20' }));
+    await drugo.dan(['12:31', 'Dan']);
+    await drugo.dotakni(drugo.gumb('Izbriši cel prihod–odhod').last());
+    await drugo.tapni('Izbriši');
+    await a.tapni('Odšel sem ob …');
+    await a.okno().getByText('Ta zapis ne obstaja več. Morda je bil spremenjen v drugem oknu.').waitFor();
+    assert.deepEqual([a.napake.splice(0), drugo.napake], [['NI_ODSEKA'], []]);
+  });
+
   test('ob vrnitvi v aplikacijo prebere, kar se je medtem spremenilo v bazi', async (t) => {
     const a = await zacni(t);
     await a.dan(['7:00', 'Planiranje']);
@@ -250,7 +280,7 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
   test('ura telefona, nastavljena nazaj, ne pokvari zapisov', async (t) => {
     const a = await zacni(t);
     await a.dan(['9:00', 'Planiranje'], ['8:00', 'Sestanek']);
-    await a.okno().getByText('Ura telefona je pred zadnjim zapisom (9:00). Preveri uro telefona ali popravi zadnji zapis.').waitFor();
+    await a.okno().getByText('Ura telefona je pred zadnjim zapisom (31. 12. ob 9:00). Preveri uro telefona ali popravi zadnji zapis.').waitFor();
     await a.tapni('V redu');
     assert.deepEqual(await a.zapisi(), ['9:00 Planiranje', '…']);
   });
@@ -270,7 +300,7 @@ describe('beleženje', { timeout: 180_000, concurrency: 2 }, () => {
   test('nepričakovana napaka ne ostane skrita', async (t) => {
     const a = await zacni(t);
     await a.stran.evaluate(() => { Promise.reject(new Error('poskus')); });
-    await a.okno().getByText('Nepričakovana napaka: poskus.').waitFor();
+    await a.okno().getByText('Nepričakovana napaka (poskus). Zapri aplikacijo in jo znova odpri.').waitFor();
     assert.equal(a.napake.splice(0).length, 1);
   });
 });
@@ -318,6 +348,62 @@ describe('dvojni dotik', { timeout: 120_000, concurrency: 2 }, () => {
   });
 });
 
+describe('dotiki, hitrejši od shranjevanja', { timeout: 120_000, concurrency: 2 }, () => {
+  const zacni = zaPreizkuse();
+  const PODROBNOSTI = 'Dodaj projekt, stroj ali opombo';
+  const dopoldne = async (t) => { const a = await zacni(t); await a.dan(['7:00', 'Planiranje']); await a.ob('9:00'); return a; };
+  const velja = (a, zapisi) => doklerNeVelja(async () => assert.deepEqual(await a.zapisi(), zapisi));
+
+  test('»Izredno« takoj po ploščici velja za novi zapis', async (t) => {
+    const a = await dopoldne(t);
+    await a.takoj('Sestanek', 'Izredno');
+    await velja(a, ['7:00 Planiranje', '9:00 Sestanek izredno', '…']);
+    assert.equal(await a.sporocilo(), 'Izredno od 9:00');
+  });
+
+  test('»Začel sem prej« in podrobnosti takoj po ploščici veljajo za novi zapis', async (t) => {
+    const a = await dopoldne(t);
+    await a.takoj('Sestanek', 'Začel sem prej');
+    await a.okno().getByText('Zdaj velja: Sestanek od 9:00.').waitFor();
+    await a.tapni('Prekliči');
+    await a.ob('9:10');
+    await a.takoj('Nadzor izvajalcev', PODROBNOSTI);
+    await a.okno().getByRole('radio', { name: 'Nadzor izvajalcev', checked: true }).waitFor();
+  });
+
+  test('druga ploščica in takoj nazaj: teče prejšnje delo, okno se ne odpre', async (t) => {
+    const a = await dopoldne(t);
+    await a.takoj('Sestanek', 'Planiranje');
+    await doklerNeVelja(async () => assert.equal((await a.stanje()).sprememb, 3));
+    assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '…']);
+    assert.equal(await a.okno().count(), 0);
+  });
+
+  test('»Konec dela« takoj po ploščici', async (t) => {
+    const a = await dopoldne(t);
+    await a.takoj('Sestanek', 'Konec dela');
+    await velja(a, ['7:00 Planiranje', '→ 9:00']);
+    assert.equal(await a.sporocilo(), 'Konec dela ob 9:00');
+  });
+
+  test('ponovljen dotik istega gumba med shranjevanjem ne šteje', async (t) => {
+    const a = await dopoldne(t);
+    await a.tapni(PODROBNOSTI);
+    await a.takoj('Nov zapis od zdaj', 'Nov zapis od zdaj');
+    await velja(a, ['7:00 Planiranje', '9:00 Planiranje', '…']);
+    await a.tapni('Prekliči');
+    await a.takoj('Razveljavi', 'Razveljavi');
+    await velja(a, ['7:00 Planiranje', '…']);
+    await a.tapni('Dan', 'Dodaj zapis');
+    await a.vpisi('Začetek', '500');
+    await a.vpisi('Konec', '530');
+    await a.izberi('Sestanek');
+    await a.takoj('Shrani', 'Shrani');
+    await velja(a, ['5:00 Sestanek', '→ 5:30', '7:00 Planiranje', '…']);
+    await a.zaprtoOkno();
+  });
+});
+
 describe('zagon z okvarjenimi podatki', { timeout: 60_000 }, () => {
   const zacni = zaPreizkuse();
 
@@ -340,5 +426,16 @@ describe('zagon z okvarjenimi podatki', { timeout: 60_000 }, () => {
     assert.deepEqual(reseno.prisotnosti.map((p) => p.odseki?.map((o) => o.dejavnost)), [['planiranje'], ['sestanek'], undefined]);
     assert.equal(reseno.aplikacija, 'delovni-cas', 'po ročnem popravku jo sprejme »Obnovi iz kopije«');
     assert.equal(reseno.dejavnosti.length, 8);
+  });
+
+  test('če se shramba telefona ne odziva, to pove tudi ob reševanju podatkov', async (t) => {
+    const a = await zacni(t, undefined, { priprava: () => { if (sessionStorage.okvara) IDBFactory.prototype.open = () => ({}); } });
+    await a.stran.evaluate(() => { sessionStorage.okvara = 'da'; });
+    await a.stran.reload();
+    await a.stran.clock.runFor(17_000); // dva poskusa po 8 sekund
+    await a.stran.getByRole('heading', { name: 'Aplikacije ni mogoče zagnati' }).waitFor();
+    await a.gumb('Shrani podatke v datoteko').tap();
+    await a.stran.clock.runFor(9000);
+    await a.okno().getByText('Znova zaženi telefon in poskusi še enkrat.').waitFor();
   });
 });

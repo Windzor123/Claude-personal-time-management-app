@@ -18,25 +18,37 @@ export function h(oznaka, lastnosti = {}, ...otroci) {
   return element;
 }
 
-export const gumb = (razred, besedilo, onclick, ostalo = {}) => h('button', { type: 'button', class: razred, onclick, ...ostalo }, besedilo);
+/** Dokler opravilo (npr. shranjevanje) traja, istega dotika ne sprejme še enkrat. */
+export function enkrat(opravilo) {
+  let traja = false;
+  return async () => {
+    if (traja) return;
+    traja = true;
+    try { await opravilo(); } finally { traja = false; }
+  };
+}
+
+export const gumb = (razred, besedilo, dejanje, ostalo = {}) => h('button', { type: 'button', class: razred, onclick: enkrat(dejanje), ...ostalo }, besedilo);
 
 /** Gumb s stanjem vklopljeno/izklopljeno. */
-export const stikalo = (razred, besedilo, vklopljeno, onclick) => gumb(`tipka nizka stikalo ${razred}`, besedilo, onclick, { 'aria-pressed': String(vklopljeno) });
+export const stikalo = (razred, besedilo, vklopljeno, dejanje) => gumb(`tipka nizka stikalo ${razred}`, besedilo, dejanje, { 'aria-pressed': String(vklopljeno) });
 
 const narisano = new WeakMap();
 const ZAUZETO = 'button, input, textarea';
 
 /**
  * Vsebino zgradi znova samo, če se je model spremenil. Dotik med minutno osvežitvijo zato ne zgreši gumba,
- * fokus pa ostane na istem mestu.
+ * fokus pa ostane, kadar je na istem mestu spet enak gumb. V modelu mora biti vse, od česar je vsebina odvisna.
  */
 export function narisi(element, model, zgradi) {
   const kljuc = JSON.stringify(model);
   if (narisano.get(element) === kljuc) return;
   narisano.set(element, kljuc);
-  const mesto = [...element.querySelectorAll(ZAUZETO)].indexOf(document.activeElement);
+  const izbran = document.activeElement;
+  const mesto = [...element.querySelectorAll(ZAUZETO)].indexOf(izbran);
   element.replaceChildren(...vsebina([zgradi(model)]));
-  if (mesto >= 0) element.querySelectorAll(ZAUZETO)[mesto]?.focus({ preventScroll: true });
+  const naMestu = mesto >= 0 && element.querySelectorAll(ZAUZETO)[mesto];
+  if (naMestu?.className === izbran.className) naMestu.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- dvojni dotik

@@ -67,6 +67,14 @@ export function zaPreizkuse(skupneNastavitve = {}) {
   };
 }
 
+/** Preverja znova, dokler ne velja: za dogajanje, ki se konča samo, npr. shranjevanje po hitrih dotikih. */
+export async function doklerNeVelja(preveri, najvecMs = 3000) {
+  for (const konec = performance.now() + najvecMs; ;) {
+    try { return await preveri(); } catch (e) { if (performance.now() > konec) throw e; }
+    await new Promise((ok) => { setTimeout(ok, 50); });
+  }
+}
+
 /** '2026-12-31 9:42' ali z zamikom '2026-07-01 9:42 +02:00' → trenutek; 10 sekund čez polno minuto. */
 function trenutek(cas) {
   const [, dan, ura, minuta, zamik = '+01:00'] = cas.match(/^(\S+) (\d+):(\d+)(?: (\S+))?$/);
@@ -129,6 +137,10 @@ export async function odpriAplikacijo(kontekst, naslov, cas) {
     async tapni(...imena) {
       for (const ime of imena) { await aplikacija.dotakni(gumb(ime).first()); await aplikacija.stanje(); }
     },
+    /** Dotiki drug za drugim, hitrejši od shranjevanja. */
+    takoj: (...imena) => stran.evaluate((napisi) => {
+      for (const napis of napisi) [...document.querySelectorAll('button')].findLast((b) => b.textContent === napis && b.offsetParent).click();
+    }, imena),
     /** ['7:00', 'Planiranje', 'Izredno'], … : ob uri se dotakne navedenih gumbov. */
     async dan(...dogodki) { for (const [ura, ...gumbi] of dogodki) { await aplikacija.ob(ura); await aplikacija.tapni(...gumbi); } },
     izberi: (ime) => aplikacija.dotakni(stran.getByRole('radio', { name: ime, exact: true })),

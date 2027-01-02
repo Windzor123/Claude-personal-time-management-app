@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { novoStanje, uveljavi, razveljavi, lahkoRazveljavi, uvozi, potrdiKopijo, opozoriloKopije, razlike, sPredmetom } from '../js/stanje.js';
 import { preklopi, konecDela, uredi, izbrisi, izbrisiPrisotnost } from '../js/prisotnost.js';
-import { LJ, u, delo, opis, zamrzni, napaka } from './pomoc.js';
+import { LJ, m, u, delo, opis, zamrzni, napaka } from './pomoc.js';
 
 const dotik = (stanje, ura, kaj, ostalo) => zamrzni(uveljavi(
   stanje,
@@ -135,6 +135,13 @@ describe('uvoz in starost varnostne kopije', () => {
     assert.equal(opozoriloKopije(po, u('12:00')), null);
     const nazaj = razveljavi(po, u('12:10'));
     assert.deepEqual([nazaj.prisotnosti, nazaj.dejavnosti, nazaj.predmeti, nazaj.kopija], [moje.prisotnosti, moje.dejavnosti, moje.predmeti, null]);
+  });
+  test('po obnovitvi velja datum iz kopije: vsebuje vse do tedaj, za novejše spremembe pa je stara', () => {
+    const s = dotiki(['7:00', 'admin'], ['8:00', 'konec']);
+    const po = uvozi(s, { ...s, izdelana: '2026-12-01T09:00:30.000Z' }, u('12:00'));
+    assert.deepEqual(po.kopija, { ob: m('2026-12-01T09:00Z'), sprememb: po.sprememb });
+    assert.deepEqual(opozoriloKopije(dotik(po, '13:00', 'plan'), u('13:00')), { dni: 30 });
+    assert.equal(uvozi(s, { ...s, izdelana: null }, u('12:00')).kopija.ob, u('12:00'), 'datum kopije ni znan');
   });
   test('uvoz pokvarjenih zapisov ustavi, preden karkoli zamenja', () => {
     const s = dotiki(['7:00', 'admin'], ['8:00', 'konec']);

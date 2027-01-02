@@ -41,6 +41,18 @@ describe('urejanje: vtipkana ura dobi pravi datum', () => {
     assert.deepEqual(uredi('15:00', '16:00', { do: '7:00' }, '+1 12:00'), obdobje('15:00', '+1 7:00'));
     assert.deepEqual(uredi('15:00', '16:00', { do: '7:01' }, '+1 12:00'), { napaka: 'VRSTNI_RED', polje: 'do' });
   });
+  test('najprej velja bližnja razlaga, zelo dolg zapis šele, če druge ni', () => {
+    // ob 15:00 začet zapis je tekel do jutra; 7:00 je danes zjutraj, ne včeraj
+    assert.deepEqual(uredi('15:00', null, { od: '7:00' }, '+1 7:05'), obdobje('+1 7:00', null));
+    assert.deepEqual(uredi('15:00', '+1 7:05', { od: '6:30' }, '+1 12:00'), obdobje('+1 6:30', '+1 7:05'));
+    assert.deepEqual(uredi('15:00', null, { od: '14:45' }, '+1 7:05'), obdobje('14:45', null));
+  });
+  test('ura, ki je nisi vtipkal, ne more biti napačna, tudi če telefon medtem popravi uro za minuto nazaj', () => {
+    assert.deepEqual(uredi('8:00', '9:00', {}, '8:59'), obdobje('8:00', '9:00'));
+    assert.deepEqual(uredi('8:00', null, {}, '7:59'), obdobje('8:00', null));
+    assert.deepEqual(uredi('8:00', '9:00', { od: '7:50' }, '8:59'), obdobje('7:50', '9:00'));
+    assert.deepEqual(uredi('8:00', '9:00', { do: '9:00' }, '8:59'), { napaka: 'PRIHODNOST', polje: 'do' });
+  });
   test('konec pred začetkom ni zapis čez noč, ampak napaka', () => {
     assert.deepEqual(uredi('8:00', '9:00', { do: '7:00' }, '+2 12:00'), { napaka: 'VRSTNI_RED', polje: 'do' });
     assert.deepEqual(uredi('8:00', '9:00', { od: '9:30' }, '+2 12:00'), { napaka: 'VRSTNI_RED', polje: 'od' });
@@ -126,6 +138,9 @@ describe('razresiOdhod: »Končal sem prej ob …«', () => {
   });
   test('pred začetkom zadnjega zapisa', () => {
     assert.deepEqual(razresiOdhod('14:40', prisotnost('7:00', '14:50', '15:05'), u('15:10')), { minuta: u('14:40') });
+  });
+  test('če je bila ura pred zadnjim zapisom že dvakrat, velja poznejša', () => {
+    assert.deepEqual(razresiOdhod('8:00', prisotnost('7:00', '+1 14:50', '+1 15:05'), u('+1 15:10')), { minuta: u('+1 8:00') });
   });
   test('odhod, pozabljen čez vikend, pripada dnevu zadnjega dotika', () => {
     assert.deepEqual(razresiOdhod('15:05', prisotnost('7:00', '14:20', '+3 7:00'), u('+3 7:05')), { minuta: u('15:05') });

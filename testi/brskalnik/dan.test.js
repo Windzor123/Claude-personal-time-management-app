@@ -81,6 +81,56 @@ describe('pregled dneva', { timeout: 180_000, concurrency: 2 }, () => {
     assert.deepEqual((await a.tabela('.vsote')).at(-2), ['od tega lahko predam', '0:50', '11 %']);
   });
 
+  test('odhod med dvema zapisoma vpišeš za nazaj: vmes ostane nezabeleženo, »Od … do … nisem bil v službi« pa naredi dva prihoda', async (t) => {
+    // ob 15:05 domov brez »Konec dela«, ob 18:20 klic
+    const a = await zacni(t, '2026-12-30 6:55');
+    await a.dan(['6:55', 'Planiranje'], ['10:30', 'Sestanek'], ['14:30', 'Administracija in e-pošta'], ['18:20', 'Vzdrževalna dela', 'Izredno'], ['19:30', 'Konec dela', 'Dan']);
+    assert.deepEqual((await a.tabela('.vsote'))[0], ['Prisotnost', '12:35', '']);
+    await odpriZapis(a, 'Administracija');
+    await a.vpisi('Konec', '1505');
+    await a.okno().getByText('Nezabeleženo: 15:05–18:20.').waitFor();
+    await a.tapni('Shrani');
+    await a.zaprtoOkno();
+    await odpriZapis(a, 'Nezabeleženo');
+    await a.tapni(/^Od .* nisem bil v službi$/);
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['6:55 Planiranje', '10:30 Sestanek', '14:30 Administracija in e-pošta', '→ 15:05', '18:20 Vzdrževalna dela izredno', '→ 19:30']);
+    assert.deepEqual((await a.tabela('.vsote')).slice(0, 2), [['Prisotnost', '9:20', ''], ['Delo', '9:20', '']]);
+    assert.equal((await a.vrstice('#dan .sprememba'))[0], 'Odhod ob 15:05, prihod ob 18:20');
+    await a.tapni('Razveljavi');
+    assert.ok((await seznam(a)).includes('15:05–18:20 Nezabeleženo 3 h 15 min'));
+  });
+
+  test('»Od … do … nisem bil v službi« na robu premakne prihod ali odhod, sicer dan izprazni', async (t) => {
+    const a = await zacni(t, '2026-12-30 7:00');
+    await a.dan(['7:00', 'Planiranje'], ['8:00', 'Sestanek'], ['9:00', 'Nadzor izvajalcev'], ['10:00', 'Konec dela', 'Dan']);
+    const nisemBil = async (ime) => {
+      await odpriZapis(a, ime);
+      await a.tapni('Izbriši zapis', 'Izbriši');
+      await a.zaprtoOkno();
+      await odpriZapis(a, 'Nezabeleženo');
+      await a.tapni(/^Od .* nisem bil v službi$/);
+      await a.zaprtoOkno();
+      return (await a.vrstice('#dan .sprememba'))[0];
+    };
+    assert.equal(await nisemBil('Planiranje'), 'Prihod ob 8:00');
+    assert.equal(await nisemBil('Nadzor izvajalcev'), 'Odhod ob 9:00');
+    assert.deepEqual(await a.zapisi(), ['8:00 Sestanek', '→ 9:00']);
+    assert.equal(await nisemBil('Sestanek'), 'Izbrisan prihod–odhod 8:00–9:00');
+    assert.deepEqual(await a.zapisi(), []);
+  });
+
+  test('razlaga vpisanih ur obrazca ne premakne, da dotik ne izbere napačne dejavnosti', async (t) => {
+    const a = await obicajenDan(t);
+    await a.tapni('Dodaj zapis');
+    const mesto = async () => Math.round((await a.stran.getByRole('radio', { name: 'Tehnične rešitve', exact: true }).boundingBox()).y);
+    const prej = await mesto();
+    await a.vpisi('Začetek', '1000');
+    await a.vpisi('Konec', '1015');
+    await a.okno().getByText('Sestanek: 9:42–10:00 in 10:15–10:30, prej 9:42–10:30.').waitFor();
+    assert.equal(await mesto(), prej);
+  });
+
   test('popravek začetka premakne mejo s sosedom in to prej pove', async (t) => {
     const a = await obicajenDan(t);
     await a.dan(['2026-12-31 7:00', 'Prejšnji dan']);
@@ -173,6 +223,47 @@ describe('pregled dneva', { timeout: 180_000, concurrency: 2 }, () => {
     await a.tapni('Naslednji dan');
     assert.match(await a.stran.locator('#dan').innerText(), /Ta dan ni zapisov\./, 'odhod ob 6h ne naredi zapisov na novem dnevu');
     assert.equal(await a.gumb('Naslednji dan').isDisabled(), true);
+  });
+
+  test('po popravku ostane na prikazanem dnevu, čeprav bi se sicer odprl drug', async (t) => {
+    const a = await zacni(t, '2026-12-30 14:00');
+    await a.dan(['14:00', 'Planiranje'], ['15:00', 'Sestanek'], ['2026-12-31 7:00', 'Dan']);
+    assert.equal(await datum(a), 'sreda, 30. 12. 2026');
+    await odpriZapis(a, 'Sestanek');
+    await a.tapni('Odšel sem ob …');
+    await a.vpisi('Ura odhoda', '1545');
+    await a.tapni('Potrdi');
+    await a.zaprtoOkno();
+    assert.equal(await datum(a), 'sreda, 30. 12. 2026');
+    assert.deepEqual(await seznam(a), ['14:00–15:00 Planiranje 1 h', '15:00–15:45 Sestanek 45 min']);
+    await a.tapni('Izbriši cel prihod–odhod', 'Izbriši');
+    await a.zaprtoOkno();
+    assert.equal(await datum(a), 'sreda, 30. 12. 2026', 'tudi ko je dan prazen, da lahko zapis dodaš na novo');
+    await a.tapni('Zdaj', 'Dan');
+    assert.equal(await datum(a), 'četrtek, 31. 12. 2026');
+  });
+
+  test('če popravljeni zapis preide na drug dan, pokaže tega', async (t) => {
+    const a = await zacni(t, '2026-12-30 15:00');
+    await a.dan(['15:00', 'Sestanek'], ['2026-12-31 7:05', 'Dan']);
+    await odpriZapis(a, 'Sestanek');
+    await a.tapni('Popravi zapis');
+    await a.vpisi('Začetek (prihod)', '700');
+    await a.okno().getByText('četrtek, 31. 12. 2026, 5 min').waitFor();
+    await a.tapni('Shrani');
+    await a.zaprtoOkno();
+    assert.equal(await datum(a), 'četrtek, 31. 12. 2026');
+    assert.deepEqual(await seznam(a), ['od 7:00 Sestanek 5 min']);
+  });
+
+  test('odgovor »Drži« se na seznamu pozna takoj', async (t) => {
+    const a = await zacni(t, '2026-12-30 7:00');
+    await a.dan(['7:00', 'Planiranje'], ['8:00', 'Sestanek'], ['12:00', 'Dan']);
+    assert.equal(await a.stran.getByText('čaka na potrditev').count(), 1);
+    await odpriZapis(a, 'Sestanek');
+    await a.tapni('Drži');
+    await a.zaprtoOkno();
+    assert.equal(await a.stran.getByText('čaka na potrditev').count(), 0);
   });
 
   test('nočna izmena ob premiku ure traja 7 oziroma 9 ur', async (t) => {

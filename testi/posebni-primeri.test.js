@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 
 import { lokalno, minutaZdaj, minuteZaUro, razresiUro } from '../js/cas.js';
 import {
-  Napaka, dodaj, izbrisi, izbrisiPrisotnost, konecDela, najdi, odprta, odselOb, potrdi, preklopi,
+  Napaka, dodaj, izbrisi, izbrisiPrisotnost, izvzemi, konecDela, najdi, odprta, odselOb, potrdi, preklopi,
   premakniOdhod, preveri, primerjaj, razdeli, tekoci, uredi, vmesOb, vprasanje,
 } from '../js/prisotnost.js';
 import {
@@ -737,25 +737,24 @@ describe('Vprašanje ob pozabljenem dotiku', () => {
     assert.deepEqual([oznaka(dolgDan, '17:59'), oznaka(dolgDan, '18:00')], [undefined, true]);
   });
 
-  test('vrnitev na pozabljeno opravilo v isti minuti pomeni »drži«', () => {
+  test('vrnitev na pozabljeno opravilo v isti minuti ni odgovor: steče nov zapis, pozabljeni čaka naprej', () => {
     const zdaj = t('19:40');
-    const napacniDotik = zamrzni(preklopi(brezOdhoda, delo('nadzor'), zdaj, PAS));
-    const potem = preklopi(napacniDotik, delo('administracija'), zdaj, PAS);
+    const pozabljeni = idZapisa(brezOdhoda, 'administracija');
 
-    preveriStanje(potem, zdaj, [[
-      ...doZadnjegaDotika,
-      [t('14:20'), null, 'administracija', oznake],
-    ]]);
-    // 4 ure se štejejo od vrnitve, ki je odgovor tudi na vprašanje po 12 urah (ob 19:00).
-    assert.equal(vprasanje(potem, t('23:39')), null);
-    assert.equal(vprasanje(potem, t('23:40')).razlog, 'dotik');
+    // Pred vrnitvijo je bil v isti minuti napačen dotik ali »Konec dela«.
+    for (const prej of [preklopi(brezOdhoda, delo('nadzor'), zdaj, PAS), konecDela(brezOdhoda, zdaj)]) {
+      const potem = preveriStanje(preklopi(zamrzni(prej), delo('administracija'), zdaj, PAS), zdaj, [[
+        ...doZadnjegaDotika,
+        [t('14:20'), zdaj, 'administracija', { ...oznake, nepotrjeno: true }],
+        [zdaj, null, 'administracija'],
+      ]]);
+      assert.equal(vprasanje(potem, t('19:41')).odsekId, pozabljeni);
 
-    // Enako po preklicanem »Konec dela«: kar teče, nikoli ne čaka na odgovor.
-    const poKoncu = zamrzni(konecDela(brezOdhoda, zdaj));
-    const nazaj = preklopi(poKoncu, delo('administracija'), zdaj, PAS);
-    assert.equal(tekoci(nazaj).dejavnost, 'administracija');
-    assert.equal('nepotrjeno' in tekoci(nazaj), false);
-    preveriPravila(nazaj, zdaj);
+      // 4 ure se štejejo od dotika, ki je odgovor tudi na vprašanje po 12 urah (ob 19:00).
+      const potrjen = potrdi(potem, pozabljeni, t('19:41'));
+      assert.equal(vprasanje(potrjen, t('23:39')), null);
+      assert.equal(vprasanje(potrjen, t('23:40')).razlog, 'dotik');
+    }
   });
 
   test('»Drži« pri tekočem zapisu: časi ostanejo, 4 ure se štejejo znova', () => {
@@ -1161,7 +1160,7 @@ describe('Popravek zapisa', () => {
     }
   });
 
-  test('popravek je hkrati odgovor na vprašanje', () => {
+  test('nov konec je hkrati odgovor na vprašanje', () => {
     const koncan = seznam(prisotnost([
       [t('07:00'), 'planiranje', { nepotrjeno: true }],
       [t('12:00'), 'sestanek'],
@@ -1175,12 +1174,43 @@ describe('Popravek zapisa', () => {
     // Ko zapisa ni več, ni več o čem spraševati.
     assert.equal(vprasanje(izbrisi(koncan, idZapisa(koncan, 'planiranje')), t('12:30')), null);
 
-    // Pri tekočem zapisu popravek velja kot nov dotik: od 12:10 spet tečejo 4 ure.
+    // Kar konca ne spremeni, ni odgovor.
+    const izredno = uredi(koncan, idZapisa(koncan, 'planiranje'), { lastnosti: { izredno: true } }, t('12:30'));
+    assert.equal(vprasanje(izredno, t('12:30')).odsekId, idZapisa(koncan, 'planiranje'));
+
+    // Pri tekočem zapisu popravek velja kot nov dotik: od 11:50 spet tečejo 4 ure.
     const tece = seznam(prisotnost([[t('07:00'), 'planiranje'], [t('08:00'), 'nadzor']], null));
-    const poZacelSemPrej = uredi(tece, idZapisa(tece, 'nadzor'), { od: t('07:55') }, t('12:10'));
-    assert.equal(vprasanje(tece, t('12:10')).razlog, 'dotik');
-    assert.equal(vprasanje(poZacelSemPrej, t('16:09')), null);
-    assert.equal(vprasanje(poZacelSemPrej, t('16:10')).razlog, 'dotik');
+    const nadzor = idZapisa(tece, 'nadzor');
+    const poZacelSemPrej = uredi(tece, nadzor, { od: t('07:55') }, t('11:50'));
+    assert.equal(vprasanje(poZacelSemPrej, t('15:49')), null);
+    assert.equal(vprasanje(poZacelSemPrej, t('15:50')).razlog, 'dotik');
+    // Ko vprašanje že čaka, ga popravek ne zapre.
+    assert.equal(vprasanje(uredi(tece, nadzor, { od: t('07:55') }, t('12:10')), t('12:10')).razlog, 'dotik');
+  });
+
+  test('premik meje za več kot 60 minut ne podaljša soseda: vmes ostane nezabeleženo', () => {
+    // 15:05 odhod domov brez »Konec dela«, ob 18:20 klic, ki traja do 19:30.
+    const prej = seznam(prisotnost([
+      [t('07:00'), 'planiranje'],
+      [t('14:30'), 'administracija'],
+      [t('18:20'), 'vzdrzevanje'],
+    ], t('19:30')));
+    const zvecer = t('20:00');
+    const konecObPetih = preveriStanje(uredi(prej, idZapisa(prej, 'administracija'), { do: t('15:05') }, zvecer), zvecer, [[
+      [t('07:00'), t('14:30'), 'planiranje'],
+      [t('14:30'), t('15:05'), 'administracija'],
+      [t('15:05'), t('18:20'), 'prazno'],
+      [t('18:20'), t('19:30'), 'vzdrzevanje'],
+    ]]);
+    assert.deepEqual(izbrisani(prej, konecObPetih, zvecer), []);
+
+    // »Od … do … nisem bil v službi«: dan ima dva prihoda, čas med njima ne šteje v prisotnost.
+    const dvaPrihoda = preveriStanje(izvzemi(konecObPetih, idZapisa(konecObPetih, 'prazno')), zvecer, [
+      [[t('07:00'), t('14:30'), 'planiranje'], [t('14:30'), t('15:05'), 'administracija']],
+      [[t('18:20'), t('19:30'), 'vzdrzevanje']],
+    ]);
+    const dan = povzetekDneva(dvaPrihoda, DAN, zvecer);
+    assert.deepEqual([dan.prisotnost, dan.delo, dan.prazno], [555, 555, 0]);
   });
 });
 

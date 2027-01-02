@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { dnevov, zapisov, casi, kdaj, opisNapake, opisSpremembe, opisZapisa, imeOdseka, podrobnosti, posledice, zakajVprasamo } from '../js/besedila.js';
-import { Napaka, dodaj, konecDela, potrdi, preklopi, uredi, vprasanje } from '../js/prisotnost.js';
+import { dnevov, zapisov, casi, kdaj, opisNapake, opisSpremembe, kajVelja, opisZapisa, imeOdseka, podrobnosti, posledice, zakajVprasamo } from '../js/besedila.js';
+import { Napaka, dodaj, izbrisi, konecDela, potrdi, preklopi, uredi, vprasanje } from '../js/prisotnost.js';
 import { LJ, ODMOR, delo, u } from './pomoc.js';
 
 const P = '\u00A0'; // presledek, ki se ne lomi
@@ -33,6 +33,16 @@ describe('opisi', () => {
     assert.equal(kdaj(u('6:55'), null, u('23:59'), LJ), 'od 6:55');
     assert.equal(kdaj(u('6:55'), u('7:10'), u('+1 0:00'), LJ), `6:55–7:10 (31.${P}12.)`);
   });
+  test('zapis, dolg vsaj 24 ur, pove trajanje: 6:55–7:00 bi bralo kot pet minut', () => {
+    assert.equal(kdaj(u('6:55'), u('+1 6:54'), u('+3 8:00'), LJ), `6:55–6:54 (31.${P}12.)`);
+    assert.equal(kdaj(u('6:55'), u('+3 7:00'), u('+3 8:00'), LJ), `72${P}h 5${P}min, od 6:55 (31.${P}12.)`);
+  });
+  test('sporočilo po popravku velja za popravljeni zapis, tudi če je medtem že končan', () => {
+    const tece = { prisotnosti: dotiki(['7:00', 'plan'], ['8:00', 'sest']), dejavnosti: IMENA };
+    const { id } = tece.prisotnosti[0].odseki[1];
+    assert.equal(kajVelja(tece, id), 'Sestanek od 8:00');
+    assert.equal(kajVelja({ ...tece, prisotnosti: konecDela(tece.prisotnosti, u('9:30')) }, id), 'Sestanek 8:00–9:30');
+  });
   test('vrstica ob »Razveljavi« in »Ponovi«', () => {
     assert.equal(opisSpremembe({ ponovi: false, opis: 'Sestanek od 7:00' }), 'Sestanek od 7:00');
     assert.equal(opisSpremembe({ ponovi: true, opis: 'Sestanek od 7:00' }), 'Razveljavljeno: Sestanek od 7:00');
@@ -59,7 +69,12 @@ describe('zakajVprasamo: vprašanje o zapisu pove razlog z resničnimi številka
     assert.equal(zakaj(dotiki(['7:00', 'plan'], ['10:30', 'sest'], ['14:00', 'plan'], ['17:30', 'sest']), '19:10'), `Od prihoda že 12${P}h 10${P}min.`);
   });
   test('končan zapis, ki je trajal vsaj 4 ure', () => {
-    assert.equal(zakaj(dotiki(['7:00', 'plan'], ['11:00', 'sest']), '11:01'), `Zapis traja 4${P}h brez vmesnega dotika.`);
+    assert.equal(zakaj(dotiki(['7:00', 'plan'], ['11:00', 'sest']), '11:01'), `Zapis traja 4${P}h.`);
+  });
+  test('končan zapis, ki ga je popravek skrajšal pod 4 ure, pove samo trajanje', () => {
+    const ps = dotiki(['7:00', 'plan'], ['8:00', 'sest'], ['12:30', null]);
+    const krajsi = uredi(ps, ps[0].odseki[0].id, { do: u('9:00') }, u('12:31'));
+    assert.equal(zakaj(krajsi, '12:31'), `Zapis traja 3${P}h 30${P}min.`);
   });
   test('krajši zapis, ki se je končal po 12 urah od prihoda', () => {
     assert.equal(zakaj(dotiki(['7:00', 'plan'], ['10:30', 'sest'], ['14:00', 'plan'], ['17:30', 'sest'], ['19:10', null]), '19:11'), `Zapis se konča 12${P}h 10${P}min po prihodu.`);
@@ -80,6 +95,15 @@ describe('posledice: kaj bo popravek naredil z drugimi zapisi', () => {
     assert.deepEqual(opis(dodaj(ps, ODMOR, u('12:00'), u('12:20'), u('14:00'), LJ)), ['Vzdrževalna dela: 11:00–12:00 in od 12:20, prej od 11:00.']);
     assert.deepEqual(opis(dodaj(ps, delo('vzdr'), u('9:00'), u('9:42'), u('14:00'), LJ)), ['Vzdrževalna dela: 8:00–9:00, prej 8:00–9:42.'], 'dodani zapis z isto dejavnostjo ni ostanek starega');
   });
+  test('čas, ki zaradi popravka ostane prazen, našteje; že prej praznega pa ne', () => {
+    const potem = uredi(ps, id('8:00'), { do: u('8:30') }, u('14:00'));
+    assert.deepEqual(opis(potem, id('8:00')), ['Nezabeleženo: 8:30–9:42.']);
+    const prazen = { prisotnosti: izbrisi(ps, id('9:42')), dejavnosti: IMENA };
+    const besedila = (novi) => posledice(prazen, novi, u('14:00'), LJ).map((v) => v.besedilo);
+    assert.deepEqual(besedila(uredi(prazen.prisotnosti, id('8:00'), { od: u('7:55') }, u('14:00'))), ['Vzdrževalna dela: 7:55–9:42, prej 8:00–9:42.']);
+    assert.deepEqual(besedila(uredi(prazen.prisotnosti, id('8:00'), { do: u('8:30') }, u('14:00'))), ['Vzdrževalna dela: 8:00–8:30, prej 8:00–9:42.', 'Nezabeleženo: 8:30–10:30.']);
+    assert.deepEqual(besedila(dodaj(prazen.prisotnosti, delo('plan'), u('9:50'), u('10:00'), u('14:00'), LJ)), [], 'krajši ostanek praznega ni novost');
+  });
   test('brez vpliva na druge ni vrstic', () => assert.deepEqual(opis(dodaj(ps, ODMOR, u('7:00'), u('7:30'), u('14:00'), LJ)), []));
 });
 
@@ -92,13 +116,25 @@ describe('opisNapake: vsaka napaka pove, kaj narediti', () => {
     for (const b of besedila) assert.match(b, /^[A-ZČŠŽ].*[.!]$/);
   });
   test('uro pokaže, kadar je znana', () => {
-    assert.match(opisNapake(new Napaka('URA_NAZAJ', { zadnji: u('15:05') }), LJ), /15:05/);
+    assert.match(opisNapake(new Napaka('URA_NAZAJ', { zadnji: u('15:05') }), LJ), /\(31\.\u00A012\. ob 15:05\)/, 'z datumom, ker je ura telefona lahko napačna za cel dan');
     assert.match(opisNapake(new Napaka('PREKRIVANJE', { meja: u('14:00') }), LJ), /14:00/);
-    assert.equal(opisNapake({ koda: 'izven', podatki: { od: u('8:00'), do: u('12:00') } }, LJ), 'Ura mora biti med 8:00 in 12:00.');
+    assert.equal(opisNapake({ koda: 'izven', podatki: { od: u('8:00'), do: u('12:00') } }, LJ), 'Ura mora biti po 8:00 in najpozneje ob 12:00.');
+  });
+  test('ura 24:00 in druge nemogoče povedo, kaj je mogoče', () => {
+    assert.equal(opisNapake({ koda: 'oblika' }, LJ), 'Vpiši uro med 0:00 in 23:59, na primer 15:05.');
   });
   test('poln telefon ima svojo razlago', () => {
     assert.match(opisNapake(new Napaka('SHRAMBA', { vzrok: 'QuotaExceededError' }), LJ), /zmanjkalo prostora/);
     assert.match(opisNapake(new Napaka('SHRAMBA', { vzrok: 'TimeoutError' }), LJ), /TimeoutError/);
   });
-  test('nepričakovana napaka ostane vidna', () => assert.match(opisNapake(new TypeError('x je y'), LJ), /x je y/));
+  test('nepričakovana napaka ostane vidna in pove, kaj narediti', () => {
+    assert.equal(opisNapake(new TypeError('x je y'), LJ), 'Nepričakovana napaka (x je y). Zapri aplikacijo in jo znova odpri.');
+  });
+  test('zavrnjena kopija pove, kaj narediti', () => {
+    const kopija = (koda) => opisNapake(new Napaka(koda, { razlog: 'r' }), LJ);
+    assert.match(kopija('KOPIJA_NEBERLJIVA'), /Izberi drugo/);
+    assert.match(kopija('KOPIJA_TUJA'), /Izberi drugo/);
+    assert.match(kopija('KOPIJA_POKVARJENA'), /Poskusi s starejšo/);
+    assert.match(kopija('KOPIJA_NOVEJSA'), /»Posodobi«/);
+  });
 });

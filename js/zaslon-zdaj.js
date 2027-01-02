@@ -1,62 +1,64 @@
 // Zaslon »Zdaj«: kaj teče, popravki tekočega zapisa in ploščice za preklop z enim dotikom.
 
 import { danOd, izpisDneva, izpisTrajanja, izpisUre } from './cas.js';
-import { casi, dnevov, imeDejavnosti, imeOdseka, imePredmeta, kdaj, opisSpremembe, opisTekocega, zakajVprasamo } from './besedila.js';
-import { gumb, h, narisi, stikalo } from './gradniki.js';
+import { casi, dnevov, imeDejavnosti, imeOdseka, imePredmeta, kdaj, opisSpremembe, kajTece, zakajVprasamo } from './besedila.js';
+import { enkrat, gumb, h, narisi, stikalo } from './gradniki.js';
 import { drzi, koncalSemPrej, odselSem, vmesDrugoDelo, zacelSemPrej } from './okna.js';
 import { odpriZapis, urediZapis } from './okno-zapis.js';
 import { danPrisotnosti, nadaljuj, povzetekDneva } from './povzetek.js';
-import { caka, konecDela, najdi, preklopi, razdeli, tekoci, uredi, vprasanje } from './prisotnost.js';
+import { caka, konecDela, najdi, odprta, preklopi, razdeli, tekoci, uredi, vprasanje } from './prisotnost.js';
 import { lahkoRazveljavi, opozoriloKopije } from './stanje.js';
 import { naIPhonu, zIkone } from './telefon.js';
 
 const KONCAL_PREJ_NAJVEC = 720; // 12 ur po odhodu; starejše odhode popravi na zaslonu Dan
-const SELE_OD_ZDAJ_NAJVEC = 5; // minut po vklopu; pozneje »zdaj« ne pomeni več trenutka, ko je delo postalo izredno
+const SELE_OD_ZDAJ_NAJVEC = 5; // minut po preklopu; pozneje »zdaj« ne pomeni več trenutka, ko je delo postalo izredno
 
 export function zaslonZdaj(app) {
   const el = (id) => document.getElementById(id);
-  let vklopIzrednega = null; // { razlicica, ob }: stanje takoj po vklopu, ko lahko ponudimo »Šele od zdaj«
+  let preklopIzrednega = null; // { razlicica, ob }: stanje takoj po preklopu, ko lahko ponudimo »Šele od zdaj«
 
   // ---------------------------------------------------------------- dejanja
 
-  const zacni = (novo) => app.spremeni((s, zdaj) => ({ prisotnosti: preklopi(s.prisotnosti, novo, zdaj, app.pas()) }), opisTekocega);
+  /** Dotik počaka na prejšnje, ki se še shranjujejo: »Izredno« tik po ploščici tako velja že za novi zapis. */
+  const dotik = (opravilo) => () => app.poVrsti(opravilo);
+  const sTekocim = (opravilo) => dotik(() => { const t = tekoci(app.stanje.prisotnosti); return t && opravilo(t); });
+
+  const zacni = (novo) => app.spremeni((s, zdaj) => ({ prisotnosti: preklopi(s.prisotnosti, novo, zdaj, app.pas()) }), kajTece);
 
   /** Ploščica, ki že teče, odpre svoj zapis; če aplikacija prav zanj sprašuje, ali drži, pa začne novega. */
-  function dotikPloscice(novo) {
+  const ploscica = (novo) => dotik(() => {
     const t = tekoci(app.stanje.prisotnosti);
     const zeTece = t && t.vrsta === novo.vrsta && (novo.vrsta === 'odmor' || t.dejavnost === novo.dejavnost);
-    if (zeTece && !caka(app.stanje.prisotnosti, t.id, app.zdaj())) urediZapis(app, t.id); else zacni(novo);
-  }
+    return zeTece && !caka(app.stanje.prisotnosti, t.id, app.zdaj()) ? urediZapis(app, t.id) : zacni(novo);
+  });
 
-  async function preklopiOznako(oznaka, vklopljena, izklopljena) {
-    const t = tekoci(app.stanje.prisotnosti);
+  const preklopiOznako = (oznaka, vklopljena, izklopljena) => sTekocim(async (t) => {
     const nova = !t[oznaka];
     const shranjeno = await app.spremeni((s, zdaj) => ({ prisotnosti: uredi(s.prisotnosti, t.id, { lastnosti: { [oznaka]: nova } }, zdaj) }),
       nova ? `${vklopljena} ${casi(t.zacetek, null, app.stanje.prisotnosti.at(-1).pas)}` : izklopljena);
     const ob = app.zdaj();
-    vklopIzrednega = shranjeno && oznaka === 'izredno' && nova && t.zacetek < ob ? { razlicica: app.stanje.razlicica, ob } : null;
+    preklopIzrednega = shranjeno && oznaka === 'izredno' && t.zacetek < ob ? { razlicica: app.stanje.razlicica, ob } : null;
     app.osvezi();
-  }
+  });
 
-  /** Delo je postalo izredno šele zdaj: prejšnji del ostane načrtovan. */
-  function seleOdZdaj() {
-    const { id } = tekoci(app.stanje.prisotnosti);
-    app.spremeni((s, zdaj) => ({ prisotnosti: uredi(razdeli(s.prisotnosti, id, zdaj, zdaj), id, { lastnosti: { izredno: false } }, zdaj) }),
-      (s) => `Izredno ${casi(tekoci(s.prisotnosti).zacetek, null, s.prisotnosti.at(-1).pas)}`);
-  }
+  /** Delo je postalo izredno (ali načrtovano) šele zdaj: prejšnji del ostane, kar je bil pred preklopom. */
+  const seleOdZdaj = sTekocim(({ id, izredno }) => app.spremeni(
+    (s, zdaj) => ({ prisotnosti: uredi(razdeli(s.prisotnosti, id, zdaj, zdaj), id, { lastnosti: { izredno: !izredno } }, zdaj) }),
+    (s) => `${izredno ? 'Izredno' : 'Načrtovano'} ${casi(tekoci(s.prisotnosti).zacetek, null, s.prisotnosti.at(-1).pas)}`,
+  ));
 
-  function koncajDelo() {
-    const { id } = app.stanje.prisotnosti.at(-1);
-    app.spremeni((s, zdaj) => ({ prisotnosti: konecDela(s.prisotnosti, zdaj) }), (s) => {
+  const koncajDelo = dotik(() => {
+    const id = odprta(app.stanje.prisotnosti)?.id;
+    return app.spremeni((s, zdaj) => ({ prisotnosti: konecDela(s.prisotnosti, zdaj) }), (s) => {
       const p = s.prisotnosti.at(-1);
       return p?.id === id ? `Konec dela ob ${izpisUre(p.konec, p.pas)}` : 'Prihod preklican'; // odhod v minuti prihoda
     });
-  }
+  });
 
-  el('odmor').addEventListener('click', () => dotikPloscice({ vrsta: 'odmor' }));
-  el('konec-dela').addEventListener('click', koncajDelo);
-  el('sele-od-zdaj').addEventListener('click', seleOdZdaj);
-  el('razveljavi').addEventListener('click', () => app.razveljavi());
+  el('odmor').addEventListener('click', enkrat(ploscica({ vrsta: 'odmor' })));
+  el('konec-dela').addEventListener('click', enkrat(koncajDelo));
+  el('sele-od-zdaj').addEventListener('click', enkrat(seleOdZdaj));
+  el('razveljavi').addEventListener('click', enkrat(dotik(() => app.razveljavi())));
 
   // ---------------------------------------------------------------- izris
 
@@ -66,7 +68,7 @@ export function zaslonZdaj(app) {
     if (el('sporocilo').textContent !== besedilo) el('sporocilo').textContent = besedilo; // bralnik zaslona vsako zamenjavo prebere
     el('razveljavi').hidden = !r;
     el('razveljavi').textContent = r?.ponovi ? 'Ponovi' : 'Razveljavi';
-    el('sele-od-zdaj').hidden = vklopIzrednega?.razlicica !== stanje.razlicica || zdaj - vklopIzrednega.ob > SELE_OD_ZDAJ_NAJVEC;
+    el('sele-od-zdaj').hidden = preklopIzrednega?.razlicica !== stanje.razlicica || zdaj - preklopIzrednega.ob > SELE_OD_ZDAJ_NAJVEC;
   }
 
   function narisiTekocega(stanje, zdaj) {
@@ -86,11 +88,11 @@ export function zaslonZdaj(app) {
           gumb('tipka nizka sredinska', 'Drži', () => drzi(app, m.id)),
           gumb('tipka nizka sredinska', 'Odšel sem ob …', () => odselSem(app, m.id)),
           gumb('tipka nizka sredinska', 'Drugo delo od …', () => vmesDrugoDelo(app, m.id)))]
-        : [h('div', { class: 's-popravkom' }, h('p', { class: 'cas' }, m.cas), gumb('tipka nizka', 'Začel sem prej', () => zacelSemPrej(app, m.id))),
-          gumb('podrobnosti', h('span', {}, m.podrobnosti || (m.vrsta === 'odmor' ? 'Dodaj opombo' : 'Dodaj projekt, stroj ali opombo')), () => urediZapis(app, m.id)),
+        : [h('div', { class: 's-popravkom' }, h('p', { class: 'cas' }, m.cas), gumb('tipka nizka', 'Začel sem prej', sTekocim((t) => zacelSemPrej(app, t.id)))),
+          gumb('podrobnosti', h('span', {}, m.podrobnosti || (m.vrsta === 'odmor' ? 'Dodaj opombo' : 'Dodaj projekt, stroj ali opombo')), sTekocim((t) => urediZapis(app, t.id))),
           m.vrsta === 'delo' && h('div', { class: 'oznaki' },
-            stikalo('izredno', 'Izredno', m.izredno, () => preklopiOznako('izredno', 'Izredno', 'Ni več izredno')),
-            stikalo('sivo', 'Lahko predam', m.predam, () => preklopiOznako('predam', 'Lahko predam', 'Ne predam')))],
+            stikalo('izredno', 'Izredno', m.izredno, preklopiOznako('izredno', 'Izredno', 'Ni več izredno')),
+            stikalo('sivo', 'Lahko predam', m.predam, preklopiOznako('predam', 'Lahko predam', 'Ne predam')))],
     ]);
   }
 
@@ -116,7 +118,7 @@ export function zaslonZdaj(app) {
     narisi(el('tekoci'), model, (m) => [
       h('h1', {}, m.naslov),
       m.popravek
-        ? h('div', { class: 's-popravkom' }, h('p', {}, m.besedilo), gumb('tipka nizka', 'Končal sem prej', () => koncalSemPrej(app, app.stanje.prisotnosti.at(-1))))
+        ? h('div', { class: 's-popravkom' }, h('p', {}, m.besedilo), gumb('tipka nizka', 'Končal sem prej', dotik(() => { const p = app.stanje.prisotnosti.at(-1); return p.konec !== null && koncalSemPrej(app, p); })))
         : h('p', {}, m.besedilo),
       m.obnovi && gumb('podrobnosti', h('span', {}, 'Imaš varnostno kopijo? Obnovi podatke iz nje.'), () => app.pokazi('kopija')),
     ]);
@@ -139,18 +141,18 @@ export function zaslonZdaj(app) {
       m.opravila.map(({ ime, stroj, ...o }) => gumb('tipka', [
         h('small', {}, stroj ? `Nadaljuj: ${ime}` : 'Nadaljuj'),
         h('span', {}, o.izredno && h('i', { class: 'znak izredno' }), stroj || ime),
-      ], () => zacni({ vrsta: 'delo', ...o }), { 'aria-label': `Nadaljuj: ${[ime, stroj, o.izredno && 'izredno'].filter(Boolean).join(', ')}` })),
+      ], dotik(() => zacni({ vrsta: 'delo', ...o })), { 'aria-label': `Nadaljuj: ${[ime, stroj, o.izredno && 'izredno'].filter(Boolean).join(', ')}` })),
     ]);
   }
 
   function narisiPloscice(stanje) {
     const t = tekoci(stanje.prisotnosti);
     narisi(el('ploscice'), stanje.dejavnosti.filter((d) => !d.skrita), (dejavnosti) => dejavnosti
-      .map((d) => gumb('tipka', d.ime, () => dotikPloscice({ vrsta: 'delo', dejavnost: d.id }), { 'data-dejavnost': d.id })));
-    for (const ploscica of el('ploscice').children) {
-      const tece = t?.dejavnost === ploscica.dataset.dejavnost;
-      ploscica.setAttribute('aria-pressed', String(tece));
-      ploscica.classList.toggle('izredno', tece && t.izredno);
+      .map((d) => gumb('tipka', d.ime, ploscica({ vrsta: 'delo', dejavnost: d.id }), { 'data-dejavnost': d.id })));
+    for (const tipka of el('ploscice').children) {
+      const tece = t?.dejavnost === tipka.dataset.dejavnost;
+      tipka.setAttribute('aria-pressed', String(tece));
+      tipka.classList.toggle('izredno', tece && t.izredno);
     }
     el('odmor').setAttribute('aria-pressed', String(t?.vrsta === 'odmor'));
     el('odmor').classList.add('sivo');
@@ -158,16 +160,16 @@ export function zaslonZdaj(app) {
     el('konec-dela').disabled = !t;
   }
 
+  /** Največ eno obvestilo, ker je pod ploščicami prostor samo za eno vrstico. Na kopijo medtem opozarja pika na zavihku. */
   function narisiObvestila(stanje, zdaj) {
     const kopija = opozoriloKopije(stanje, zdaj);
     const model = {
-      kopija: kopija && (kopija.dni === null ? 'Varnostne kopije še ni. Naredi jo.' : `Zadnja kopija je stara ${dnevov(kopija.dni)}. Naredi novo.`),
       posodobitev: app.novaRazlicica !== null,
+      kopija: kopija && (kopija.dni === null ? 'Varnostne kopije še ni. Naredi jo.' : `Zadnja kopija je stara ${dnevov(kopija.dni)}. Naredi novo.`),
     };
-    narisi(el('obvestila'), model, (m) => [
-      m.kopija && gumb('', m.kopija, () => app.pokazi('kopija')),
-      m.posodobitev && gumb('', 'Nova različica aplikacije je pripravljena. Posodobi.', () => app.posodobi()),
-    ]);
+    narisi(el('obvestila'), model, (m) => (m.posodobitev
+      ? gumb('', 'Nova različica aplikacije je pripravljena. Posodobi.', () => app.posodobi())
+      : m.kopija && gumb('', m.kopija, () => app.pokazi('kopija'))));
   }
 
   return (stanje, zdaj) => {

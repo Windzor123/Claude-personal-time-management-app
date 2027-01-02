@@ -52,7 +52,7 @@ describe('»Začel sem prej« in »Končal sem prej«', { timeout: 120_000, conc
   test('ure v prihodnosti in nesmiselnega vnosa ne sprejme, pove pa, kaj je narobe', async (t) => {
     const a = await zacni(t);
     await a.dan(['7:00', 'Planiranje', 'Začel sem prej', 'Potrdi']);
-    await a.okno().getByText('Vpiši uro, na primer 15:05.').waitFor();
+    await a.okno().getByText('Vpiši uro med 0:00 in 23:59, na primer 15:05.').waitFor();
     await a.vpisi('Ob točni uri', '745');
     await a.tapni('Potrdi');
     await a.okno().getByText('Ta ura je še v prihodnosti.').waitFor();
@@ -118,7 +118,7 @@ describe('obrazec zapisa', { timeout: 120_000, concurrency: 2 }, () => {
     await a.izberi('Planiranje');
     assert.equal(await izid.textContent(), '');
     await a.tapni('Shrani');
-    await a.okno().getByText('Vpiši uro, na primer 15:05.').waitFor();
+    await a.okno().getByText('Vpiši uro med 0:00 in 23:59, na primer 15:05.').waitFor();
     assert.deepEqual(await Promise.all(['Začetek', 'Konec'].map((p) => a.stran.getByLabel(p).getAttribute('aria-invalid'))), [null, 'true']);
   });
 
@@ -146,8 +146,13 @@ describe('obrazec zapisa', { timeout: 120_000, concurrency: 2 }, () => {
     await a.stran.keyboard.press('Enter');
     assert.deepEqual([await vrednost(a, 'Začetek'), await a.stran.evaluate(() => document.activeElement.tagName)], ['7:00', 'BODY']);
     await a.vpisi('Konec', '1505');
-    const kazalec = await a.stran.getByLabel('Konec').evaluate((e) => { e.setSelectionRange(1, 2); document.execCommand('insertText', false, '4'); return [e.value, e.selectionStart]; });
-    assert.deepEqual(kazalec, ['14:05', 2]);
+    const poPopravku = await a.stran.getByLabel('Konec').evaluate((e) => {
+      e.setSelectionRange(3, 4); // 15:05 → 15:5 → 15:35
+      document.execCommand('delete');
+      document.execCommand('insertText', false, '3');
+      return [e.value, e.selectionStart];
+    });
+    assert.deepEqual(poPopravku, ['15:35', 4]);
   });
 
   test('gesta nazaj v obrazcu s popravki najprej vpraša', async (t) => {
@@ -175,6 +180,19 @@ describe('obrazec zapisa', { timeout: 120_000, concurrency: 2 }, () => {
     await a.dan(['8:00', 'Sestanek', PODROBNOSTI, 'Linija 1']);
     await a.stran.keyboard.press('Escape');
     await a.okno().getByText('Zavržem popravke?').waitFor();
+  });
+
+  test('predlog izbereš z enim dotikom tudi, ko si del imena že vtipkal', async (t) => {
+    const a = await zacni(t);
+    await a.dan(['7:00', 'Planiranje', PODROBNOSTI]);
+    await a.vpisi('Projekt ali stroj', 'Stroj A');
+    await a.tapni('Shrani');
+    await a.dan(['8:00', 'Sestanek', PODROBNOSTI]);
+    await a.vpisi('Projekt ali stroj', 'str');
+    await a.tapni('Stroj A');
+    assert.equal(await vrednost(a, 'Projekt ali stroj'), 'Stroj A');
+    await a.tapni('Shrani');
+    assert.deepEqual(await a.zapisi(), ['7:00 Planiranje Stroj A', '8:00 Sestanek Stroj A', '…']);
   });
 
   test('napaka se ob »Shrani« pomakne v pogled', async (t) => {
@@ -214,7 +232,7 @@ describe('obrazec zapisa', { timeout: 120_000, concurrency: 2 }, () => {
     await a.tapni('Razdeli ob …');
     assert.ok((await a.vrstice()).some((v) => v.startsWith('Tehnične rešitve, 10:30–14:30.')));
     await a.vpisi('Ura delitve', '900');
-    await a.okno().last().getByText('Ura mora biti med 10:30 in 14:30.').waitFor();
+    await a.okno().last().getByText('Ura mora biti po 10:30 in najpozneje ob 14:29.').waitFor();
     await a.dotakni(a.okno().last().getByRole('button', { name: 'Prekliči' }));
     assert.deepEqual([await a.okno().count(), await vrednost(a, 'Začetek (prihod)')], [1, '10:30']);
     await a.tapni('Razdeli ob …');
@@ -344,7 +362,7 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
     await a.tapni('Odšel sem ob …');
     assert.equal(await vrednost(a, 'Ura odhoda'), '', 'aplikacija ure ne ugiba');
     await a.vpisi('Ura odhoda', '1300');
-    await a.okno().getByText('Ura mora biti med 8:00 in 12:00.').waitFor();
+    await a.okno().getByText('Ura mora biti po 8:00 in najpozneje ob 12:00.').waitFor();
     await a.stran.getByLabel('Ura odhoda').fill('');
     await a.vpisi('Ura odhoda', '930');
     await a.tapni('Potrdi');
@@ -356,7 +374,7 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
   test('»Drugo delo od …« konča zapis in nadaljuje z drugim', async (t) => {
     const a = await pozabljen(t);
     await a.tapni('Drugo delo od …', 'Shrani');
-    await a.okno().getByText('Vpiši uro, na primer 15:05.').waitFor();
+    await a.okno().getByText('Vpiši uro med 0:00 in 23:59, na primer 15:05.').waitFor();
     assert.equal(await a.okno().getByRole('group', { name: 'Kaj sem delal od takrat do zdaj' }).count(), 1);
     assert.equal(await a.okno().getByText('Ne vem, pusti nezabeleženo').count(), 0, 'tekoči čas ne more biti nezabeležen');
     await a.vpisi('Od ure', '915');
@@ -376,7 +394,7 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
     await a.tapni('Nadzor izvajalcev');
     assert.deepEqual(await a.vrstice('#prehod'), ['Ali drži? 15:00–7:00 (30. 12.)', 'Sestanek', 'Nadaljuj', 'Sestanek']);
     await a.tapni('Ali drži? Sestanek, 15:00–7:00 (30. 12.)');
-    assert.deepEqual((await a.vrstice()).slice(0, 2), ['Sestanek, 15:00–7:00 (30. 12.)', 'Zapis traja 16 h brez vmesnega dotika. Ali drži?']);
+    assert.deepEqual((await a.vrstice()).slice(0, 2), ['Sestanek, 15:00–7:00 (30. 12.)', 'Zapis traja 16 h. Ali drži?']);
     await a.tapni('Odšel sem ob …');
     await a.vpisi('Ura odhoda', '1545');
     await a.okno().getByText('sreda, 30. 12. 2026', { exact: true }).waitFor();
@@ -414,7 +432,7 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
     await a.dan(['12:00', 'Planiranje'], ['12:30', /^Ali drži/, 'Odšel sem ob …']);
     await a.vpisi('Ura odhoda', '1215');
     await a.tapni('Potrdi');
-    await a.okno().getByText('Ura mora biti med 8:00 in 12:00.').waitFor();
+    await a.okno().getByText('Ura mora biti po 8:00 in najpozneje ob 12:00.').waitFor();
   });
 
   test('odgovor za končan zapis: lahko poveš, da ne veš, in čas ostane nezabeležen', async (t) => {
@@ -432,16 +450,80 @@ describe('pozabljen dotik', { timeout: 120_000, concurrency: 2 }, () => {
     const a = await zacni(t);
     await a.dan(['7:00', 'Planiranje'], ['12:00', 'Konec dela', 'Dan']);
     await odpriZapis(a, 'Planiranje');
-    assert.deepEqual(await a.vrstice(), ['Planiranje, 7:00–12:00', 'Zapis traja 5 h brez vmesnega dotika. Ali drži?', 'Drži', 'Odšel sem ob …', 'Začel sem drugo delo ob …', 'Popravi zapis', 'Odgovorim pozneje']);
+    assert.deepEqual(await a.vrstice(), ['Planiranje, 7:00–12:00', 'Zapis traja 5 h. Ali drži?', 'Drži', 'Odšel sem ob …', 'Začel sem drugo delo ob …', 'Popravi zapis', 'Odgovorim pozneje']);
     await a.tapni('Odgovorim pozneje');
     await a.zaprtoOkno();
     await a.stran.getByText('čaka na potrditev').waitFor();
     await odpriZapis(a, 'Planiranje');
     await a.tapni('Popravi zapis');
-    await a.okno().getByText('Zapis traja 5 h brez vmesnega dotika. Popravi zapis ali ga shrani, če drži.').waitFor();
+    await a.okno().getByText('Zapis traja 5 h. Popravi zapis ali ga shrani, če drži.').waitFor();
     await a.tapni('Shrani');
     await a.zaprtoOkno();
     assert.equal(await a.stran.getByText('čaka na potrditev').count(), 0);
+  });
+
+  test('z odprto tipkovnico je vidno vse, kar bo vpisana ura spremenila', async (t) => {
+    const a = await zacni(t);
+    await a.dan(['7:00', 'Planiranje'], ['9:30', 'Odmor'], ['10:00', 'Sestanek'], ['10:05', 'Začel sem prej']);
+    await a.stran.setViewportSize({ width: 407, height: 480 }); // tipkovnica vzame spodnji del zaslona
+    await a.vpisi('Ob točni uri', '900');
+    const razlaga = a.okno().locator('.izid');
+    await razlaga.getByText('Izbriše: Odmor, 9:30–10:00.').waitFor();
+    const zadnja = razlaga.getByText('Planiranje: 7:00–9:00, prej 7:00–9:30.');
+    const r = await zadnja.boundingBox();
+    assert.ok(r.y + r.height <= 480, `zadnja vrstica se konča pri ${r.y + r.height}`);
+  });
+
+  test('okno, odprto že nekaj časa, sprejme tudi uro, ki je medtem minila', async (t) => {
+    const a = await pozabljen(t);
+    await a.tapni('Drugo delo od …');
+    await a.ob('12:30');
+    await a.vpisi('Od ure', '1220');
+    await a.izberi('Nadzor izvajalcev');
+    await a.tapni('Shrani');
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['7:00 Planiranje', '8:00 Sestanek', '12:20 Nadzor izvajalcev', '…']);
+  });
+
+  test('odgovor za končan zapis: drugo delo se mora začeti pred njegovim koncem', async (t) => {
+    const a = await pozabljen(t);
+    await a.tapni('Planiranje', /^Ali drži/, 'Začel sem drugo delo ob …');
+    await a.vpisi('Od ure', '1200');
+    await a.okno().getByText('Ura mora biti po 8:00 in najpozneje ob 11:59.').waitFor();
+  });
+
+  test('»Razdeli ob …« v obrazcu ne potrdi dela, ki je ostal čez noč', async (t) => {
+    const a = await cezNoc(t);
+    await a.tapni('Planiranje', /^Ali drži/, 'Popravi zapis', 'Razdeli ob …');
+    await a.vpisi('Ura delitve', '1545');
+    await a.tapni('Potrdi');
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['14:00 Planiranje', '15:00 Sestanek', '15:45 Sestanek', '7:00 Planiranje', '…']);
+    assert.equal(await a.gumb('Ali drži? Sestanek, 15:45–7:00 (30. 12.)').count(), 1);
+  });
+
+  test('»Nov zapis od zdaj« v obrazcu vprašanja o predolgem zapisu ne odgovori', async (t) => {
+    const a = await cezNoc(t);
+    await a.tapni('Dan');
+    await odpriZapis(a, 'Sestanek');
+    await a.tapni('Popravi zapis', 'Nov zapis od zdaj', 'Prekliči', 'Zdaj');
+    assert.deepEqual(await a.zapisi(), ['14:00 Planiranje', '15:00 Sestanek', '7:00 Sestanek', '…']);
+    assert.equal(await a.gumb('Ali drži? Sestanek, 15:00–7:00 (30. 12.)').count(), 1);
+  });
+
+  test('obrazec ali »Začel sem prej«, pozabljen čez noč: shrani se, vprašanje pa ostane', async (t) => {
+    const a = await zacni(t, '2026-12-30 15:00');
+    await a.dan(['15:00', 'Sestanek'], ['15:05', 'Dodaj projekt, stroj ali opombo']);
+    await a.stran.getByLabel('Opomba').fill('zapisnik');
+    await a.dan(['2026-12-31 7:00', 'Shrani']);
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['15:00 Sestanek zapisnik', '…']);
+    assert.ok((await a.vrstice('#tekoci')).includes('Brez dotika že 16 h. Ali drži?'));
+
+    await a.dan(['2026-12-31 7:00', 'Drži'], ['7:05', 'Začel sem prej'], ['2027-01-01 6:00', /^5 min/]);
+    await a.zaprtoOkno();
+    assert.deepEqual(await a.zapisi(), ['14:55 Sestanek zapisnik', '…']);
+    assert.ok((await a.vrstice('#tekoci')).includes('Brez dotika že 23 h. Ali drži?'));
   });
 
   test('tekoči zapis, o katerem aplikacija sprašuje, na zaslonu Dan odpre isto vprašanje', async (t) => {

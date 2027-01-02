@@ -141,6 +141,7 @@ export function zaslonKopija(app) {
         ['Odprta z ikone', m.telefon.zIkone ? 'da' : 'ne'],
         ['Različica', m.telefon.razlicica ?? ''],
       ].map(([ime, vrednost]) => [h('dt', {}, ime), h('dd', {}, vrednost)])),
+      m.telefon.trajno === false && h('p', {}, `Brez trajne shrambe lahko telefon ob pomanjkanju prostora podatke izbriše.${m.telefon.zIkone ? '' : ' Aplikacijo namesti in jo odpiraj z ikone.'} Kopijo naredi vsaj enkrat na teden.`),
       h('p', { class: 'tiho' }, naIPhonu
         ? 'Če aplikacijo odstraniš z začetnega zaslona, izgubiš vse zapise. Pred tem naredi kopijo.'
         : 'Če v Chromu izbrišeš podatke brskanja (»Delete browsing data«) ali v nastavitvah telefona podatke aplikacije Chrome, izgubiš vse zapise. Pred tem naredi kopijo.'),

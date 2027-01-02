@@ -9,7 +9,8 @@
 
 export const VPRASAJ_PO_DOTIKU = 240; // 4 ure
 export const VPRASAJ_PO_PRIHODU = 720; // 12 ur
-export const URA_NAZAJ_DOPUSTNO = 2; // telefon sme uro popraviti za toliko minut, ne da bi se pritoževali
+const URA_NAZAJ_DOPUSTNO = 2; // telefon sme uro popraviti za toliko minut, ne da bi se pritoževali
+const POZEN_DOTIK = 60; // za toliko minut se skupna meja premakne; pri večjem premiku ne vemo, kaj je bilo vmes
 
 const NAJMANJSA_MINUTA = Date.UTC(2000, 0) / 60000;
 const NAJVECJA_MINUTA = Date.UTC(2100, 0) / 60000;
@@ -52,8 +53,17 @@ function brezVprasanja(odsek) {
   return ostalo;
 }
 
-/** Popravek zapisa je odgovor na vprašanje, razen če zapis tudi po njem traja 12 ur ali več: to potrdi samo »Drži«. */
-const poPopravku = (odsek, konec) => (konec - odsek.zacetek >= VPRASAJ_PO_PRIHODU ? odsek : brezVprasanja(odsek));
+/** Nov konec zapisa je odgovor na vprašanje, razen če zapis tudi potem traja 12 ur ali več: to potrdi samo »Drži«. */
+const zNovimKoncem = (odsek, konec) => (konec - odsek.zacetek >= VPRASAJ_PO_PRIHODU ? odsek : brezVprasanja(odsek));
+
+/** Tekoči zapis, kakršen ostane, ko ga dotik ali popravek konča: če vprašanje zanj že čaka, ga vzame s seboj. */
+const koncanTekoci = (p, ob) => (razlogZaVprasanje(p, ob) ? { ...zadnji(p.odseki), nepotrjeno: true } : zadnji(p.odseki));
+
+/** Prisotnost s poznejšim prihodom: vprašanje, ki je nastalo samo zaradi 12 ur od prejšnjega, nima več razloga. */
+function zNovimPrihodom(p) {
+  const brezRazloga = (o, konec) => o.nepotrjeno && konec - o.zacetek < VPRASAJ_PO_DOTIKU && konec - prihod(p) < VPRASAJ_PO_PRIHODU;
+  return { ...p, odseki: p.odseki.map((o, i) => (brezRazloga(o, konecOdseka(p, i)) ? brezVprasanja(o) : o)) };
+}
 
 const zdruziPrazne = (odseki) => odseki.filter((o, i) => i === 0 || o.vrsta !== 'prazno' || odseki[i - 1].vrsta !== 'prazno');
 
@@ -61,7 +71,7 @@ const zdruziPrazne = (odseki) => odseki.filter((o, i) => i === 0 || o.vrsta !== 
 const zamenjaj = (prisotnosti, stare, nove) => [...prisotnosti.filter((p) => !stare.includes(p)), ...nove]
   .sort((a, b) => prihod(a) - prihod(b));
 
-function zahtevajOdsek(prisotnosti, odsekId) {
+export function zahtevajOdsek(prisotnosti, odsekId) {
   const najden = najdi(prisotnosti, odsekId);
   if (!najden) throw new Napaka('NI_ODSEKA');
   return najden;
@@ -128,12 +138,7 @@ function istoOpravilo(odsek, novo) {
     && ['izredno', 'predam', 'predmet'].every((kaj) => novo[kaj] === undefined || novo[kaj] === odsek[kaj]);
 }
 
-/** Dotik po predolgem premoru ne čaka na odgovor; zapis, ki se z njim konča, ostane označen za vprašanje. */
-function oznaciPredolgega(p, ob) {
-  return razlogZaVprasanje(p, ob) ? [...p.odseki.slice(0, -1), { ...zadnji(p.odseki), nepotrjeno: true }] : p.odseki;
-}
-
-/** Dotik dejavnosti, odmora ali »Nadaljuj«: konča prejšnji zapis in začne novega. */
+/** Dotik dejavnosti, odmora ali »Nadaljuj«: konča prejšnji zapis in začne novega. Na odgovor o predolgem ne čaka. */
 export function preklopi(prisotnosti, novo, zdaj, pas) {
   const ob = usklajenZdaj(prisotnosti, zdaj);
   const id = novId(prisotnosti);
@@ -147,14 +152,13 @@ export function preklopi(prisotnosti, novo, zdaj, pas) {
   }
 
   const istaMinuta = tece && zadnji(p.odseki).zacetek === ob; // dotik v isti minuti nadomesti prejšnjega
-  let odseki = p.odseki;
-  if (istaMinuta) odseki = odseki.slice(0, -1);
-  else if (tece) odseki = oznaciPredolgega(p, ob);
+  let { odseki } = p;
+  if (tece) odseki = istaMinuta ? odseki.slice(0, -1) : [...odseki.slice(0, -1), koncanTekoci(p, ob)];
 
-  const vrnitev = (istaMinuta || pravkarKoncana) && odseki.length > 0 && istoOpravilo(zadnji(odseki), novo);
-  odseki = vrnitev
-    ? [...odseki.slice(0, -1), brezVprasanja(zadnji(odseki))]
-    : [...odseki, narediOdsek(novo, ob, id)];
+  // Zapisa, ki čaka na odgovor, vrnitev ne nadaljuje: s tem bi tiho potrdila, da je trajal do zdaj.
+  const prejsnji = zadnji(odseki);
+  const vrnitev = (istaMinuta || pravkarKoncana) && prejsnji && !prejsnji.nepotrjeno && istoOpravilo(prejsnji, novo);
+  if (!vrnitev) odseki = [...odseki, narediOdsek(novo, ob, id)];
   return zamenjaj(prisotnosti, [p], [{ ...p, konec: null, potrjeno: ob, odseki }]);
 }
 
@@ -162,43 +166,56 @@ export function konecDela(prisotnosti, zdaj) {
   const p = odprta(prisotnosti);
   if (!p) throw new Napaka('NI_PRISOTNOSTI');
   const ob = usklajenZdaj(prisotnosti, zdaj);
-  const odseki = zadnji(p.odseki).zacetek === ob ? p.odseki.slice(0, -1) : oznaciPredolgega(p, ob); // zapis brez trajanja odpade
+  const odseki = p.odseki.slice(0, -1);
+  if (zadnji(p.odseki).zacetek < ob) odseki.push(koncanTekoci(p, ob)); // zapis brez trajanja odpade
   return zamenjaj(prisotnosti, [p], odseki.length ? [{ ...p, konec: ob, odseki }] : []);
 }
 
 // ---------------------------------------------------------------- popravki
 
-/** Spremeni meje in lastnosti zapisa. Meja je skupna s sosedom; odsek, ki ga novi čas prekrije, izgine. */
+/**
+ * Spremeni meje in lastnosti zapisa. Odsek, ki ga novi čas prekrije, izgine. Čas, ki ga zapis zapusti, dobi sosed,
+ * če gre za pozen dotik; sicer ostane nezabeležen.
+ */
 export function uredi(prisotnosti, odsekId, { od, do: do_, lastnosti } = {}, zdaj) {
   const { prisotnost: p, odsek, mesto, od: staroOd, do: staroDo } = zahtevajOdsek(prisotnosti, odsekId);
   if (odsek.vrsta === 'prazno') throw new Napaka('PRAZNO');
   const tece = staroDo === null;
   if (tece && do_ !== undefined) throw new Napaka('TEKOCI');
-  if (od !== undefined) neVPrihodnost(od, zdaj);
-  if (do_ !== undefined) neVPrihodnost(do_, zdaj);
 
   const novoOd = od ?? staroOd;
   const novoDo = do_ ?? staroDo;
+  if (novoOd !== staroOd) neVPrihodnost(novoOd, zdaj);
+  if (novoDo !== staroDo) neVPrihodnost(novoDo, zdaj);
   if (aliNeskoncno(novoDo) <= novoOd) throw new Napaka('VRSTNI_RED');
   const prekrivaStarega = novoOd < aliNeskoncno(staroDo) && aliNeskoncno(novoDo) > staroOd;
   if (!prekrivaStarega && p.odseki.length > 1) throw new Napaka('PREMIK');
 
+  const id = novId(prisotnosti);
+
   const pred = p.odseki.slice(0, mesto).filter((o) => o.zacetek < novoOd);
-  // »Začel sem prej« odgovori tudi za zapis pred tem, če ta potem ni več predolg. Če sta se srečala po 12 urah
-  // od prihoda, vprašanje ostane: uporabnik je morda vmes odšel.
-  const sosed = zadnji(pred);
-  const sosedKratek = sosed && novoOd - sosed.zacetek < VPRASAJ_PO_DOTIKU && staroOd < prihod(p) + VPRASAJ_PO_PRIHODU;
-  if (novoOd !== staroOd && sosedKratek) pred[pred.length - 1] = brezVprasanja(sosed);
+  if (pred.length && novoOd !== staroOd) {
+    const sosed = zadnji(pred);
+    // »Začel sem prej« odgovori tudi za zapis pred tem, če ta potem ni več predolg. Če sta se srečala po 12 urah
+    // od prihoda, vprašanje ostane: uporabnik je morda vmes odšel.
+    const kratek = novoOd - sosed.zacetek < VPRASAJ_PO_DOTIKU && staroOd < prihod(p) + VPRASAJ_PO_PRIHODU;
+    if (novoOd - staroOd > POZEN_DOTIK) pred.push(narediOdsek({ vrsta: 'prazno' }, staroOd, id));
+    else if (kratek) pred[pred.length - 1] = brezVprasanja(sosed);
+  }
   const za = p.odseki.slice(mesto + 1).filter((o, i) => aliNeskoncno(konecOdseka(p, mesto + 1 + i)) > novoDo);
-  if (za.length) za[0] = { ...za[0], zacetek: novoDo };
-  const spremenjen = narediOdsek({ ...odsek, ...lastnosti }, novoOd, odsek.id);
+  if (za.length && staroDo - novoDo > POZEN_DOTIK) za.unshift(narediOdsek({ vrsta: 'prazno' }, novoDo, id + 1));
+  else if (za.length) za[0] = { ...za[0], zacetek: novoDo };
+
+  let spremenjen = narediOdsek({ ...odsek, ...lastnosti }, novoOd, odsek.id);
+  if (odsek.nepotrjeno) spremenjen.nepotrjeno = true;
+  if (novoDo !== staroDo) spremenjen = zNovimKoncem(spremenjen, novoDo);
   const nova = {
     ...p,
     konec: za.length ? p.konec : novoDo,
-    potrjeno: tece ? zdaj : p.potrjeno,
-    odseki: [...pred, spremenjen, ...za],
+    potrjeno: tece && !razlogZaVprasanje(p, zdaj) ? zdaj : p.potrjeno, // dokler vprašanje čaka, to ni odgovor nanj
+    odseki: zdruziPrazne([...pred, spremenjen, ...za]),
   };
-  return zamenjaj(prisotnosti, [p], [brezPrekrivanja(prisotnosti, p, nova)]);
+  return zamenjaj(prisotnosti, [p], [brezPrekrivanja(prisotnosti, p, prihod(nova) > prihod(p) ? zNovimPrihodom(nova) : nova)]);
 }
 
 /** »Končal sem prej« in popravek odhoda. */
@@ -208,16 +225,17 @@ export function premakniOdhod(prisotnosti, prisotnostId, minuta, zdaj) {
   neVPrihodnost(minuta, zdaj);
   if (minuta <= prihod(p)) throw new Napaka('VRSTNI_RED');
   const odseki = p.odseki.filter((o) => o.zacetek < minuta);
-  odseki.push(poPopravku(odseki.pop(), minuta));
+  odseki.push(zNovimKoncem(odseki.pop(), minuta));
   return zamenjaj(prisotnosti, [p], [brezPrekrivanja(prisotnosti, p, { ...p, konec: minuta, odseki })]);
 }
 
 export function razdeli(prisotnosti, odsekId, minuta, zdaj) {
-  const { prisotnost: p, odsek, mesto, od, do: do_ } = zahtevajOdsek(prisotnosti, odsekId);
+  const { prisotnost: p, odsek: najden, mesto, od, do: do_ } = zahtevajOdsek(prisotnosti, odsekId);
   if (do_ === null) neVPrihodnost(minuta, zdaj);
   if (minuta <= od || minuta >= aliNeskoncno(do_)) throw new Napaka('VRSTNI_RED');
-  const prvi = poPopravku(odsek, minuta);
-  const drugi = poPopravku({ ...odsek, id: novId(prisotnosti), zacetek: minuta }, do_);
+  const odsek = do_ === null ? koncanTekoci(p, zdaj) : najden;
+  const prvi = zNovimKoncem(odsek, minuta);
+  const drugi = zNovimKoncem({ ...odsek, id: novId(prisotnosti), zacetek: minuta }, do_);
   return zamenjaj(prisotnosti, [p], [{ ...p, odseki: p.odseki.toSpliced(mesto, 1, prvi, drugi) }]);
 }
 
@@ -237,10 +255,10 @@ export function dodaj(prisotnosti, novo, od, do_, zdaj, pas) {
   const za = [];
   for (const p of dotaknjene) {
     p.odseki.forEach((o, i) => {
-      const konec = aliNeskoncno(konecOdseka(p, i));
-      const prekrit = o.zacetek < do_ && konec > od;
-      if (o.zacetek < od) pred.push(prekrit ? poPopravku(o, od) : o);
-      if (konec > do_) za.push(prekrit ? poPopravku({ ...o, zacetek: do_, id: o.zacetek < od ? id++ : o.id }, konec) : o);
+      const konec = konecOdseka(p, i);
+      const prekrit = o.zacetek < do_ && aliNeskoncno(konec) > od;
+      if (o.zacetek < od) pred.push(prekrit ? zNovimKoncem(konec === null ? koncanTekoci(p, zdaj) : o, od) : o);
+      if (aliNeskoncno(konec) > do_) za.push(prekrit ? zNovimKoncem({ ...o, zacetek: do_, id: o.zacetek < od ? id++ : o.id }, konec) : o);
     });
   }
   const zadnjaDotaknjena = zadnji(dotaknjene);
@@ -259,6 +277,18 @@ export function izbrisi(prisotnosti, odsekId) {
   if (odsek.vrsta === 'prazno') throw new Napaka('PRAZNO');
   const prazen = narediOdsek({ vrsta: 'prazno' }, odsek.zacetek, odsek.id);
   return zamenjaj(prisotnosti, [p], [{ ...p, odseki: zdruziPrazne(p.odseki.with(mesto, prazen)) }]);
+}
+
+/** »Od … do … nisem bil v službi«: nezabeležen čas ne šteje več v prisotnost. Če je sredi nje, nastaneta odhod in nov prihod. */
+export function izvzemi(prisotnosti, odsekId) {
+  const { prisotnost: p, odsek, mesto, od } = zahtevajOdsek(prisotnosti, odsekId);
+  if (odsek.vrsta !== 'prazno') throw new Napaka('NI_ODSEKA');
+  const pred = p.odseki.slice(0, mesto);
+  const za = p.odseki.slice(mesto + 1);
+  return zamenjaj(prisotnosti, [p], [
+    ...(pred.length ? [{ ...p, konec: od, odseki: pred }] : []),
+    ...(za.length ? [zNovimPrihodom({ ...p, id: pred.length ? novId(prisotnosti) : p.id, odseki: za })] : []),
+  ]);
 }
 
 export const izbrisiPrisotnost = (prisotnosti, prisotnostId) => zamenjaj(prisotnosti, [zahtevajPrisotnost(prisotnosti, prisotnostId)], []);
@@ -315,10 +345,11 @@ function zahtevajZnotraj(minuta, od, do_, zdaj) {
 export function odselOb(prisotnosti, odsekId, minuta, zdaj) {
   const { prisotnost: p, odsek, mesto, od, do: do_ } = zahtevajOdsek(prisotnosti, odsekId);
   zahtevajZnotraj(minuta, od, do_, zdaj);
-  const koncana = { ...p, konec: minuta, odseki: [...p.odseki.slice(0, mesto), brezVprasanja(odsek)] };
+  const koncan = zNovimKoncem(do_ === null ? koncanTekoci(p, zdaj) : odsek, minuta);
+  const koncana = { ...p, konec: minuta, odseki: [...p.odseki.slice(0, mesto), koncan] };
   const ostanek = p.odseki.slice(mesto + 1);
   const prviZapis = ostanek.findIndex((o) => o.vrsta !== 'prazno');
-  const nadaljevanje = prviZapis < 0 ? [] : [{ ...p, id: novId(prisotnosti), odseki: ostanek.slice(prviZapis) }];
+  const nadaljevanje = prviZapis < 0 ? [] : [zNovimPrihodom({ ...p, id: novId(prisotnosti), odseki: ostanek.slice(prviZapis) })];
   return zamenjaj(prisotnosti, [p], [koncana, ...nadaljevanje]);
 }
 

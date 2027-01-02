@@ -50,6 +50,7 @@ html {
   font-size: 112.5%;
   background: var(--podlaga);
   overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
 }
 body {
   margin: 0;
@@ -76,7 +77,6 @@ button {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
 }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid var(--pisava); outline-offset: 2px; }
@@ -186,7 +186,7 @@ main { overflow-y: auto; overscroll-behavior: contain; }
 .ploscice { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr)); gap: .45rem; }
 
 .obvestila { display: grid; }
-.obvestila button { min-height: 2.25rem; padding: 0; text-align: left; color: var(--tiha); text-decoration: underline; text-underline-offset: .2em; }
+.obvestila button { min-height: 2.5rem; padding: 0; text-align: left; color: var(--tiha); text-decoration: underline; text-underline-offset: .2em; }
 
 /* ---------------------------------------------------------------- zavihki */
 
@@ -277,6 +277,7 @@ td, thead th:not(:first-child) { padding-left: .8rem; text-align: right; white-s
 :is(#kopija, #napaka) p { margin: .5rem 0; }
 :is(#kopija, #napaka) .tipka { margin-top: .45rem; }
 .poudarek { padding: .7rem .8rem .8rem; border-radius: .45rem; background: var(--opozorilo); }
+.poudarek + .tipka { margin-top: .45rem; }
 .podatki { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1rem; }
 .podatki dt { color: var(--tiha); }
 .podatki dd { text-align: right; }
@@ -304,6 +305,11 @@ dialog .vrsta { margin-top: .9rem; }
 .izbire { display: grid; gap: .45rem; margin-top: .9rem; }
 .izbire .tipka { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; min-height: 3.2rem; align-content: center; }
 .izbire .tipka small { flex-basis: 100%; }
+/* Korak, ki ni mogoč: napis je bled, razlaga, zakaj ne, pa berljiva. */
+.izbire .tipka:disabled { opacity: 1; }
+.izbire .tipka:disabled > :is(span, b) { opacity: .45; }
+/* Nad tipkovnico morajo biti vidne tudi posledice vpisane ure. */
+@media (max-height: 560px) { .izbire { grid-template-columns: 1fr 1fr; } }
 
 dialog.celo { height: 100svh; padding-top: 0; border-radius: 0; }
 .glava-okna {
@@ -323,11 +329,12 @@ dialog.celo { height: 100svh; padding-top: 0; border-radius: 0; }
 fieldset { margin: .9rem 0 0; padding: 0; border: 0; min-width: 0; }
 legend, .oznaka { display: block; padding: 0; color: var(--tiha); font-size: .9rem; }
 .moznosti { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; }
+.moznosti > .tipka { max-width: 100%; }
 /* Dejavnosti stojijo enako kot ploščice na zaslonu Zdaj. */
 fieldset .moznosti { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr)); }
 .moznost { position: relative; }
 .moznost input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.moznost span { display: grid; align-content: center; height: 100%; padding: .55rem .7rem; text-wrap: balance; border-radius: .45rem; background: var(--ploskev); box-shadow: inset 0 -.12rem 0 var(--rob); line-height: 1.2; }
+.moznost span { display: grid; align-content: center; height: 100%; min-height: 2.5rem; padding: .55rem .7rem; text-wrap: balance; border-radius: .45rem; background: var(--ploskev); box-shadow: inset 0 -.12rem 0 var(--rob); line-height: 1.2; }
 .moznost input:checked + span { background: var(--pisava); color: var(--podlaga); box-shadow: none; font-weight: 700; }
 .moznost input:focus-visible + span { outline: 3px solid var(--pisava); outline-offset: 2px; }
 
@@ -359,8 +366,9 @@ fieldset .moznosti { display: grid; grid-template-columns: repeat(auto-fill, min
 .kljukica:checked::before { width: .95rem; height: .95rem; }
 
 .izid { min-height: 1.35rem; margin-top: .5rem; scroll-margin: 4rem; }
+dialog.celo .izid { min-height: 4.9rem; } /* razlaga ne premakne dejavnosti pod prstom */
 .napaka { font-weight: 700; }
 
 .skrito { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .izbor-datoteke { position: relative; display: grid; align-content: center; cursor: pointer; }
-.izbor-datoteke:focus-within { outline: 3px solid var(--pisava); outline-offset: 2px; }
+.izbor-datoteke:has(:focus-visible) { outline: 3px solid var(--pisava); outline-offset: 2px; }

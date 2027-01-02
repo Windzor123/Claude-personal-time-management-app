@@ -44,14 +44,6 @@ async function preberi(tx) {
   return stanje;
 }
 
-/** Vse, kar je v bazi, brez urejanja in preverjanja: za reševanje podatkov, kadar se aplikacija ne more zagnati. */
-export async function resiPodatke(ime = 'delovni-cas') {
-  const baza = await odpriBazo(ime);
-  try {
-    return await preberiSurovo(baza.transaction([PRISOTNOSTI, OSTALO], 'readonly'));
-  } finally { baza.close(); }
-}
-
 function sCasovnoOmejitvijo(obljuba) {
   let ura;
   const potekla = new Promise((_, napaka) => {
@@ -61,7 +53,21 @@ function sCasovnoOmejitvijo(obljuba) {
 }
 
 /**
- * Vrne { stanje, izvedi(f), osvezi(), naSpremembo(poslusalec) }.
+ * Vse, kar je v bazi, brez preverjanja: za reševanje podatkov, kadar se aplikacija ne more zagnati. Uredi jih po času,
+ * ker kopijo v drugem vrstnem redu obnovitev zavrne; okvarjene vrstice so na koncu.
+ */
+export async function resiPodatke(ime = 'delovni-cas') {
+  const zacetek = (p) => p.odseki?.[0]?.zacetek ?? Infinity;
+  const baza = await sCasovnoOmejitvijo(odpriBazo(ime));
+  try {
+    const stanje = await sCasovnoOmejitvijo(preberiSurovo(baza.transaction([PRISOTNOSTI, OSTALO], 'readonly')));
+    stanje.prisotnosti.sort((a, b) => (zacetek(a) < zacetek(b) ? -1 : Number(zacetek(a) > zacetek(b))));
+    return stanje;
+  } finally { baza.close(); }
+}
+
+/**
+ * Vrne { stanje, izvedi(f), osvezi(), poVrsti(opravilo), naSpremembo(poslusalec) }.
  * `izvedi(f)` uveljavi čisto funkcijo stanje → novo stanje (glej stanje.js) in vrne shranjeno stanje.
  * Napake pravil (Napaka) pridejo nespremenjene; če telefon ne more shraniti, je napaka SHRAMBA { vzrok }.
  */
@@ -74,7 +80,6 @@ export async function odpriShrambo(ime = 'delovni-cas') {
   async function povezava() {
     if (!baza) {
       const nova = await odpriBazo(ime);
-      nova.onclose = () => { if (baza === nova) baza = null; };
       nova.onversionchange = () => { nova.close(); if (baza === nova) baza = null; };
       baza = nova;
     }
@@ -150,6 +155,11 @@ export async function odpriShrambo(ime = 'delovni-cas') {
     get stanje() { return stanje; },
     izvedi: (f) => { const ukaz = `${Date.now()}-${Math.random()}`; return zaporedno(() => zapisi(f, ukaz)); },
     osvezi: () => zaporedno(osvezi),
+    /** Opravi, ko so shranjeni vsi prejšnji ukazi; tako `stanje` že upošteva dotik tik pred tem in vrstni red ostane. */
+    async poVrsti(opravilo) {
+      for (let prejsnji = null; prejsnji !== vrsta;) { prejsnji = vrsta; await prejsnji; }
+      return opravilo();
+    },
     naSpremembo: (poslusalec) => { poslusalci.add(poslusalec); },
   };
 }
